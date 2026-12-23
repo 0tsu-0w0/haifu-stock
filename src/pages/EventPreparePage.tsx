@@ -26,6 +26,7 @@ import { MAX_DAYS, addDays, daysOf } from '../domain/eventDays';
 import { hasConsignors } from '../domain/consign';
 import { storageStock } from '../domain/stock';
 import { yen } from '../lib/format';
+import { byName } from '../lib/names';
 
 const toLocalTime = (iso: string | null) => {
   if (!iso) return '';
@@ -124,7 +125,7 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
       .sort((a, b) =>
         (order.get(a.id) ?? 1e6) - (order.get(b.id) ?? 1e6)
         || Number(b.owner_id === self) - Number(a.owner_id === self)
-        || a.name.localeCompare(b.name, 'ja'));
+        || byName(a.name, b.name));
   }, [data]);
 
   // 持ち込み数の目安(F-304、F-901、F-902。Issue #28)。過去の記録を全部読むので、準備できるイベントのときだけ読む

@@ -4,6 +4,7 @@ import { activeTxnIds, eventItemSummary, lineAmount, type ItemAtEvent } from './
 import { consigneeState, type ConsigneeState } from './consignOut';
 import { locationStock, storageStock as loadStorageStock } from './stock';
 import { activeFractionDays, dayWindows, daysOf, lastDayOf } from './eventDays';
+import { byName } from '../lib/names';
 
 // 刷り部数の目安(要件 §6.1〜6.5)と損益分岐(§6.6)。
 // 機械学習は使わず、途中の値をすべて画面に見せられる計算にする
@@ -278,7 +279,8 @@ export async function loadAnalysis(db: HaifuDB, circleId: string, opts: Forecast
     .filter((e) => !e.deleted_at && (closingOf.has(e.id) || lastDayOf(e) < today))
     .sort((a, b) => a.held_on.localeCompare(b.held_on));
 
-  const perEvent = past.map((ev) => {
+  // 販売の記録が1件もないイベント(欠席した・アプリを使わなかった)は、「売れなかった」のではなく記録がないだけなので、材料にしない
+  const perEvent = past.filter((ev) => digests.get(ev.id)!.sales.length > 0).map((ev) => {
     const d = digests.get(ev.id)!;
     // 日ごとの開催時間(2日開催なら2つ)。休憩・離席の時間と、日と日のあいだの夜は数えない(F-411、Issue #19)
     const windows = dayWindows(ev, d.sales.map(([t]) => t), opts.defaultHours);
@@ -562,7 +564,7 @@ export function reprintPlans(data: AnalysisData, opts: ForecastOptions): Reprint
     });
     out.push({ item: h.item, history: h, stock, base, lot, unitCost, scenarios, consign, planned, reference: h.observations.length < 2 });
   }
-  return out.sort((a, b) => b.scenarios[1].print - a.scenarios[1].print || a.item.name.localeCompare(b.item.name, 'ja'));
+  return out.sort((a, b) => b.scenarios[1].print - a.scenarios[1].print || byName(a.item.name, b.item.name));
 }
 
 export interface NewBookPlan {

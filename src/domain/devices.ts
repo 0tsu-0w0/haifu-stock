@@ -1,6 +1,7 @@
 import { putAndQueue, type HaifuDB } from '../db/local';
 import type { Device, DeviceSync, Txn } from '../db/types';
 import type { Ctx } from './record';
+import { byName } from '../lib/names';
 
 // 端末の名前(誰が売ったかを見分けるため、F-710)。名前は同期して、レポートと履歴で使う。
 // 売り子は自分の端末の名前だけ、サークル主はサークルの全端末の名前を付けられる
@@ -76,5 +77,5 @@ export function deviceStatuses(input: {
       id, label: deviceLabel(input.names, id, input.myDeviceId), count: r?.count ?? 0, lastRecord: r?.last ?? null,
       syncedAt: s?.synced_at ?? null, pending: s?.pending ?? 0, warn,
     };
-  }).sort((a, b) => Number(!!b.warn) - Number(!!a.warn) || b.count - a.count || a.label.localeCompare(b.label, 'ja'));
+  }).sort((a, b) => Number(!!b.warn) - Number(!!a.warn) || b.count - a.count || byName(a.label, b.label));
 }

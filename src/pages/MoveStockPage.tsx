@@ -8,6 +8,7 @@ import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
 import { transferBetweenStorages } from '../domain/catalog';
 import { storageStock } from '../domain/stock';
+import { byName } from '../lib/names';
 
 // 保管場所どうしの在庫の移動(F-202、Issue #30)。例: 実家から自宅へ、次のイベントの分を持ってくる
 export function MoveStockPage() {
@@ -34,7 +35,7 @@ export function MoveStockPage() {
     return data.items
       .map((i) => ({ item: i, have: data.stock.get(`${i.id}|${from.id}`) ?? 0, there: to ? data.stock.get(`${i.id}|${to.id}`) ?? 0 : 0 }))
       .filter((r) => r.have > 0)
-      .sort((a, b) => a.item.name.localeCompare(b.item.name, 'ja'));
+      .sort((a, b) => byName(a.item.name, b.item.name));
   }, [data, from, to]);
 
   if (!ctx || !data) return <main className="page" />;

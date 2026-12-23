@@ -53,6 +53,17 @@ describe('需要の推定', () => {
     expect(data.histories.get(b.id)!.observations[0]).toMatchObject({ sold: 12, demand: 12, corrected: false });
   });
 
+  it('販売の記録が1件もないイベントは、需要0とは数えず材料から外す', async () => {
+    const { db, ctx, a, b, event } = await setup();
+    await event('出たイベント', '2026-05-01', { a: 40, b: 20 }, [{ item: 'a', at: 30, qty: 20 }]);
+    await event('欠席したイベント', '2026-08-01', { a: 10, b: 10 }, []);
+    const data = await loadAnalysis(db, ctx.circleId);
+    expect(data.histories.get(a.id)!.observations.map((o) => o.eventName)).toEqual(['出たイベント']);
+    // 販売のあったイベントで売れなかった品目は、これまでどおり需要0として数える
+    expect(data.histories.get(b.id)!.observations.map((o) => o.demand)).toEqual([0]);
+    expect(data.upcoming).toEqual([]);
+  });
+
   it('既刊の減衰率は、続けて出したときの需要の比から求める', async () => {
     const { db, ctx, a, b, event } = await setup();
     await event('イベント1', '2026-05-01', { a: 40, b: 20 }, [{ item: 'a', at: 30, qty: 20 }, { item: 'b', at: 30, qty: 10 }]);

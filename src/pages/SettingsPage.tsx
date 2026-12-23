@@ -19,6 +19,7 @@ import type { Owner } from '../db/types';
 import { addStorage, renameLocation, saveCircleName, saveOwner, setOwnerArchived, setStorageArchived } from '../domain/catalog';
 import { saveDeviceName } from '../domain/devices';
 import { PAYMENT_LABEL } from '../domain/payment';
+import { byName } from '../lib/names';
 
 // 設定: サークル名、保管場所の名前、受託元(持ち主)、ログイン
 const TABS = ['circle', 'device', 'data'] as const;
@@ -76,7 +77,7 @@ export function SettingsPage() {
       toast(e instanceof Error ? e.message : String(e));
     }
   };
-  const consign = data.owners.filter((o) => !o.is_self).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const consign = data.owners.filter((o) => !o.is_self).sort((a, b) => byName(a.name, b.name));
   const archivedCount = consign.filter((o) => o.archived_at).length;
 
   const asked = params.get('tab') as SettingsTab | null;

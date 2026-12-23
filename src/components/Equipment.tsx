@@ -6,6 +6,7 @@ import { applyEquipment, equipmentStates, saveEquipment, setEquipmentArchived, t
 import type { Ctx } from '../domain/record';
 import { yen } from '../lib/format';
 import { useToast } from './Toast';
+import { byName } from '../lib/names';
 
 // 備品(F-310)。設定で登録し、イベントの準備の「経費」で使う
 
@@ -15,7 +16,7 @@ function useEquipmentStates(circleId: string) {
       db.equipment.where('circle_id').equals(circleId).toArray(),
       db.expenses.where('equipment_id').above('').toArray(),
     ]);
-    return equipmentStates(equipment.sort((a, b) => a.name.localeCompare(b.name, 'ja')), expenses);
+    return equipmentStates(equipment.sort((a, b) => byName(a.name, b.name)), expenses);
   }, [circleId]);
 }
 

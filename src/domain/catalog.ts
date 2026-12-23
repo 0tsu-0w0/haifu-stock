@@ -9,6 +9,7 @@ import { eventItemSummary } from './ledger';
 import { moveStock, type Ctx } from './record';
 import { locationStock } from './stock';
 import { createEvent } from './setup';
+import { byName } from '../lib/names';
 
 // 品目・持ち主・刷り記録・イベントの準備(F-101〜108、F-301〜309)。
 // 在庫を変えるものは必ず在庫移動として記録し、数そのものは書き換えない
@@ -203,7 +204,7 @@ export async function saveEventInfo(
 export async function eventTypes(db: HaifuDB, circleId: string): Promise<EventType[]> {
   return (await db.event_types.where('circle_id').equals(circleId).toArray())
     .filter((t) => !t.archived_at)
-    .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'ja'));
+    .sort((a, b) => a.sort_order - b.sort_order || byName(a.name, b.name));
 }
 
 /** 名前でイベントの種別を探し、なければ作る(F-301)。id を返す */

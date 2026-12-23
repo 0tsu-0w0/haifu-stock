@@ -60,6 +60,9 @@ export function AnalysisPage() {
 
 function Forecast({ data, opts, setOpts }: { data: AnalysisData; opts: ForecastOptions; setOpts: (o: ForecastOptions) => void }) {
   const plans = useMemo(() => reprintPlans(data, opts), [data, opts]);
+  // 3案のどれかで再版が要るものを先に出し、どの案でも足りるものは畳む
+  const needed = plans.filter((p) => p.scenarios.some((s) => s.print > 0));
+  const enough = plans.filter((p) => !needed.includes(p));
   const nb = useMemo(() => newBookPlan(data, opts), [data, opts]);
   const rates = useMemo(() => decayRates(data, opts), [data, opts]);
   const set = (patch: Partial<ForecastOptions>) => setOpts({ ...opts, ...patch });
@@ -97,12 +100,18 @@ function Forecast({ data, opts, setOpts }: { data: AnalysisData; opts: ForecastO
       {plans.length === 0 && !nb && (
         <div className="card">
           <p>まだ計算の材料がありません。</p>
-          <p className="note">終了処理を確定したイベント(または開催日を過ぎたイベント)の販売記録から計算します。自分の品目を持ち込んだイベントが1回以上あると、目安が出ます。</p>
+          <p className="note">終了処理を確定したイベント(または開催日を過ぎたイベント)の販売記録から計算します。販売の記録が1件もないイベントは使いません。自分の品目を持ち込んだイベントが1回以上あると、目安が出ます。</p>
         </div>
       )}
 
       {plans.length > 0 && <h3 className="section">既刊の再版</h3>}
-      {plans.map((p) => <ReprintCard key={p.item.id} plan={p} opts={opts} />)}
+      {needed.map((p) => <ReprintCard key={p.item.id} plan={p} opts={opts} />)}
+      {enough.length > 0 && (
+        <details className="card prep-more" open={needed.length === 0 && enough.length <= 2}>
+          <summary>在庫で足りるもの<small className="k">{enough.length}品目</small></summary>
+          {enough.map((p) => <ReprintCard key={p.item.id} plan={p} opts={opts} />)}
+        </details>
+      )}
 
       {nb && (
         <>

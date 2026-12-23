@@ -9,6 +9,10 @@ import { useToast } from '../components/Toast';
 import { restoreItem } from '../domain/catalog';
 import { storageStock } from '../domain/stock';
 import { yen } from '../lib/format';
+import { nameMatches } from '../lib/names';
+
+/** 品目がこれより多いときだけ、絞り込みの欄を出す */
+const SEARCH_FROM = 8;
 
 const KIND_LABEL = { book: '本', goods: 'グッズ', set: 'セット' } as const;
 
@@ -16,6 +20,7 @@ const KIND_LABEL = { book: '本', goods: 'グッズ', set: 'セット' } as cons
 export function ItemsPage() {
   const ctx = useCtx();
   const [showArchived, setShowArchived] = useState(false);
+  const [query, setQuery] = useState('');
   const [showDeleted, setShowDeleted] = useState(false);
   const toast = useToast();
   const [trackHome] = usePref('trackHome');
@@ -38,6 +43,9 @@ export function ItemsPage() {
   const deleted = items.filter((i) => i.deleted_at);
   const archivedCount = live.filter((i) => i.archived_at).length;
   const activeStorages = storages.filter((l) => !l.archived_at);
+  // 絞り込んでいるあいだは、アーカイブ済みも探す
+  const searching = query.trim() !== '';
+  const shown = live.filter((i) => (searching ? nameMatches(i.name, query) : showArchived || !i.archived_at));
 
   return (
     <main className="page">
@@ -60,16 +68,24 @@ export function ItemsPage() {
         </div>
       )}
 
+      {live.length > SEARCH_FROM && (
+        <input
+          type="search" className="search-in" aria-label="品目を名前で探す" placeholder="名前で探す" enterKeyHint="search"
+          value={query} onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
+      {searching && shown.length === 0 && <div className="card"><p className="note">「{query.trim()}」に合う品目はありません。</p></div>}
+
       {groups.map((o) => {
-        const mine = live.filter((i) => i.owner_id === o.id && (showArchived || !i.archived_at));
+        const mine = shown.filter((i) => i.owner_id === o.id);
         if (mine.length === 0) return null;
         return (
           <section key={o.id} className="group">
-            <h3 className="section">{o.is_self ? '自分の頒布物' : `受託: ${o.name}(手数料 ${Math.round(o.default_fee_rate * 100)}%)`}</h3>
-            <ul className="list">
+            <h3 className="section">{o.is_self ? '自分の頒布物' : `受託: ${o.name}(手数料 ${Math.round(o.default_fee_rate * 100)}%)`}<small className="k"> {mine.length}品目</small></h3>
+            <ul className="card item-list">
               {mine.map((i) => (
                 <li key={i.id}>
-                  <Link className={`card row-link${i.archived_at ? ' archived' : ''}`} to={`/items/${i.id}`}>
+                  <Link className={`item-row${i.archived_at ? ' archived' : ''}`} to={`/items/${i.id}`}>
                     {i.cover && <img className="list-cover" src={i.cover} alt="" />}
                     <span className="grow">
                       <b>{i.name}</b>
@@ -80,6 +96,7 @@ export function ItemsPage() {
                         ? <span className="low-tag num">保管 {atStorage(i.id)}・残りわずか</span>
                         : <span className="k num">保管 {atStorage(i.id)}</span>
                     )}
+                    <span className="go-label" aria-hidden="true">›</span>
                   </Link>
                 </li>
               ))}
@@ -88,7 +105,7 @@ export function ItemsPage() {
         );
       })}
 
-      {archivedCount > 0 && (
+      {archivedCount > 0 && !searching && (
         <button className="link-btn" onClick={() => setShowArchived((v) => !v)}>
           {showArchived ? 'アーカイブ済みを隠す' : `アーカイブ済みも表示(${archivedCount}件)`}
         </button>

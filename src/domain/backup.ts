@@ -9,6 +9,7 @@ import { loadEventSnapshot } from './snapshot';
 import { EXPENSE_LABEL } from './catalog';
 import { storageStock } from './stock';
 import { PAYMENT_LABEL, methodOf } from './payment';
+import { byName } from '../lib/names';
 
 // バックアップの書き出しと読み込み(F-1002)、CSVの書き出し(F-707)
 
@@ -251,7 +252,7 @@ export async function itemsCsv(db: HaifuDB, circleId: string): Promise<string> {
   const { ownerName } = await lookups(db, circleId);
   const items = (await db.items.where('circle_id').equals(circleId).toArray())
     .filter((i) => !i.deleted_at)
-    .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    .sort((a, b) => byName(a.name, b.name));
   const stock = await storageStock(db, circleId);
   const atStorage = new Map<string, number>();
   for (const [k, n] of stock) {

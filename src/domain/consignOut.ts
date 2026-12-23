@@ -2,6 +2,7 @@ import { putAndQueue, type HaifuDB } from '../db/local';
 import type { ConsignmentReport, Item, Location, Movement } from '../db/types';
 import { uuidv7 } from '../lib/uuid';
 import { moveStock, type Ctx } from './record';
+import { byName } from '../lib/names';
 
 // 委託に出す(F-601〜603)。自分の本を書店やほかのサークルに預けて売ってもらう。
 // - 委託先は置き場所(locations.kind = 'consignee')の一種。手数料率を持つ
@@ -329,7 +330,7 @@ export function consignAnalysis(
     .sort((a, b) => b.eventSales + b.shopSales - (a.eventSales + a.shopSales));
   const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((a, x) => a + f(x), 0);
   return {
-    shops: shops.sort((a, b) => b.sales - a.sales || a.name.localeCompare(b.name, 'ja')),
+    shops: shops.sort((a, b) => b.sales - a.sales || byName(a.name, b.name)),
     items: rows,
     totals: {
       eventSales: sum(rows, (r) => r.eventSales), shopSales: sum(shops, (s) => s.sales), shopFee: sum(shops, (s) => s.fee),

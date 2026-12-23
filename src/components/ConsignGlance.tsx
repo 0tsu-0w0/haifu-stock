@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { db } from '../app/db';
 import { consigneeState } from '../domain/consignOut';
 import { yen } from '../lib/format';
+import { byName } from '../lib/names';
 
 /** ホームに出す、委託のいまの様子(預けている部数と、まだ入金されていない金額)。委託を使っていなければ出さない */
 export function ConsignHomeCard({ circleId }: { circleId: string }) {
@@ -36,7 +37,7 @@ export function ItemConsign({ circleId, itemId }: { circleId: string; itemId: st
       const x = s.items.get(itemId);
       if (x && x.sent > 0) out.push({ id: s.location.id, name: s.location.name, left: x.left, sold: x.sold, sales: x.sales });
     }
-    return out.sort((a, b) => b.left - a.left || a.name.localeCompare(b.name, 'ja'));
+    return out.sort((a, b) => b.left - a.left || byName(a.name, b.name));
   }, [circleId, itemId]);
   if (!rows || rows.length === 0) return null;
   return (

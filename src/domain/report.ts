@@ -4,6 +4,7 @@ import { breakOverlapMs } from './breaks';
 import { DAY_MS, dayIndexOf, daysOf } from './eventDays';
 import { PAYMENT_LABEL, PAYMENT_METHODS, methodOf } from './payment';
 import { deriveEvent, type EventSnapshot } from './snapshot';
+import { byName } from '../lib/names';
 
 // イベント後のレポート(F-701〜703)。サマリー、品目ごとの消化率と完売時刻、30分ごとの売れ方
 
@@ -328,7 +329,7 @@ export function boughtTogether(s: EventSnapshot, limit = 5): { pairs: PairRow[];
       const [a, b] = k.split('|');
       return { a: name(a), b: name(b), count, share: multiTxns ? count / multiTxns : 0 };
     })
-    .sort((x, y) => y.count - x.count || x.a.localeCompare(y.a, 'ja'))
+    .sort((x, y) => y.count - x.count || byName(x.a, y.a))
     .slice(0, limit);
   return { pairs, multiTxns };
 }

@@ -7,6 +7,7 @@ import { PageHeader } from '../components/PageHeader';
 import { useToast } from '../components/Toast';
 import { STOCKTAKE_REASON, recordStocktake, type StocktakeReason } from '../domain/catalog';
 import { storageStock } from '../domain/stock';
+import { byName } from '../lib/names';
 
 // 棚卸し(F-204): 保管場所の実際の数を入れ、帳簿との差を理由つきで合わせる
 export function StocktakePage() {
@@ -34,7 +35,7 @@ export function StocktakePage() {
     return data.items
       .map((i) => ({ item: i, book: data.stock.get(`${i.id}|${loc.id}`) ?? 0 }))
       .filter((r) => r.book !== 0 || !r.item.archived_at)
-      .sort((a, b) => a.item.name.localeCompare(b.item.name, 'ja'));
+      .sort((a, b) => byName(a.item.name, b.item.name));
   }, [data, loc]);
 
   if (!ctx || !data) return <main className="page" />;
@@ -62,6 +63,7 @@ export function StocktakePage() {
   }
 
   return (
+    <>
     <main className="page">
       <PageHeader title="棚卸し" sub="手元の実際の数に合わせる" back="/items" backLabel="品目" />
       {data.storages.length > 1 && (
@@ -83,8 +85,8 @@ export function StocktakePage() {
           const diff = c === undefined ? 0 : c - book;
           return (
             <div key={item.id} className="prep-row">
-              <div className="rowx">
-                <span><b>{item.name}</b><small className="k"> 帳簿 {book}部</small></span>
+              <div className="prep-line">
+                <span className="prep-name"><b>{item.name}</b><small className="k">帳簿 {book}部</small></span>
                 <NumberField
                   id={`st-${item.id}`} label={`${item.name}の実際の数`} value={c ?? book}
                   onCommit={(v) => setCounted((m) => new Map(m).set(item.id, v))}
@@ -106,10 +108,14 @@ export function StocktakePage() {
           );
         })}
       </div>
-      <button className="btn primary" disabled={busy || diffs.length === 0} onClick={() => void save()}>
-        {diffs.length ? `${diffs.length}品目の差を記録する` : '差のある品目はありません'}
-      </button>
       <p className="note">記録した調整は、設定の「在庫の履歴(CSV)」で、理由と一緒に確かめられます。</p>
     </main>
+    {diffs.length > 0 && (
+      <div className="save-bar end" role="region" aria-label="まだ記録していない差">
+        <span>{diffs.length}品目の差は、まだ記録していません</span>
+        <button className="btn primary" disabled={busy} onClick={() => void save()}>差を記録する</button>
+      </div>
+    )}
+    </>
   );
 }

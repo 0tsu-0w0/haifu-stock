@@ -3,6 +3,7 @@ import { computeMoney, moneyAfterClosing, planCounts } from './closing';
 import { eventReport, salesDuration } from './report';
 import { loadEventSnapshot, type EventSnapshot } from './snapshot';
 import { daysOf } from './eventDays';
+import { byName } from '../lib/names';
 
 // イベントをまたいだ比較(Issue #13)。どの即売会に出ると効率がよいかを見る
 
@@ -63,7 +64,7 @@ export async function loadComparison(db: HaifuDB, circleId: string): Promise<Com
     const row = compareRow(s, typeName);
     if (row.txns > 0) rows.push(row);
   }
-  return rows.sort((a, b) => a.heldOn.localeCompare(b.heldOn) || a.name.localeCompare(b.name, 'ja'));
+  return rows.sort((a, b) => a.heldOn.localeCompare(b.heldOn) || byName(a.name, b.name));
 }
 
 export interface VenueRow {

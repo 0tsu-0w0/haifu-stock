@@ -785,3 +785,16 @@ body:has(.scrim) .toast.show { transform: translate(-50%, 0); }
 .metrics.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .metrics.three .metric { padding: 8px 10px; }
 .metrics.three strong { font-size: 17px; }
+
+/* 品目の一覧 */
+.search-in { height: 44px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); padding: 0 12px; width: 100%; font: inherit; }
+.item-list { list-style: none; margin: 0; padding: 0 14px; gap: 0; }
+.item-list li + li { border-top: 1px solid var(--line); }
+.item-row { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 7px 0; }
+.item-row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.item-row b { display: block; line-height: 1.35; }
+.item-row small { color: var(--ink-2); font-size: 12px; }
+.item-row.archived { opacity: .6; }
+/* 畳んだ中のカードは、枠を重ねずに区切り線だけにする */
+.prep-more > .card { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 0; }
+.prep-name > b { line-height: 1.35; overflow-wrap: anywhere; display: block; }

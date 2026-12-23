@@ -6,6 +6,7 @@ import { activeTxnIds } from '../domain/ledger';
 import type { Ctx } from '../domain/record';
 import { cancelReservation, saveReservation, statusOf } from '../domain/reservations';
 import { useToast } from './Toast';
+import { byName } from '../lib/names';
 
 /** イベントの取り置きと、その状態(渡した販売を取り消したものは取り置き中に戻る) */
 export function useReservations(eventId: string) {
@@ -17,7 +18,7 @@ export function useReservations(eventId: string) {
     const active = activeTxnIds(txns);
     return rs
       .map((r) => ({ ...r, status: statusOf(r, active) }) as Reservation)
-      .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+      .sort((a, b) => byName(a.name, b.name));
   }, [eventId]);
 }
 

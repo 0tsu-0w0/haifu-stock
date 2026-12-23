@@ -15,6 +15,7 @@ import {
 } from '../domain/consignOut';
 import { storageStock } from '../domain/stock';
 import { yen } from '../lib/format';
+import { byName } from '../lib/names';
 
 type Mode = 'send' | 'report' | 'return';
 const MODE_LABEL: Record<Mode, string> = { send: '預ける', report: '売れた報告', return: '返ってきた' };
@@ -43,11 +44,11 @@ export function ConsignPage() {
       storageStock(db, ctx.circleId),
     ]);
     const self = new Set(owners.filter((o) => o.is_self).map((o) => o.id));
-    return { items: items.filter((i) => self.has(i.owner_id)).sort((a, b) => a.name.localeCompare(b.name, 'ja')), storages, states, stock };
+    return { items: items.filter((i) => self.has(i.owner_id)).sort((a, b) => byName(a.name, b.name)), storages, states, stock };
   }, [ctx?.circleId]);
 
   if (!ctx || !data) return <main className="page" />;
-  const shops = [...data.states.values()].sort((a, b) => (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '') || a.location.name.localeCompare(b.location.name, 'ja'));
+  const shops = [...data.states.values()].sort((a, b) => (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '') || byName(a.location.name, b.location.name));
   const active = shops.filter((s) => !s.location.archived_at);
   const archived = shops.filter((s) => s.location.archived_at);
   const total = active.reduce((a, s) => ({ left: a.left + s.left, net: a.net + s.net, unpaid: a.unpaid + s.unpaid }), { left: 0, net: 0, unpaid: 0 });
