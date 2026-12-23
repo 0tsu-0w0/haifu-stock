@@ -264,7 +264,7 @@ function ItemBreakEvens({ circleId, data, selected, onSelect }: { circleId: stri
         <div className="card">
           <p>{cur.item.name} の印刷費が未入力です。</p>
           <p className="note">刷り記録(部数と印刷費)を入れると、何部売れば元が取れるかを出せます。</p>
-          <Link className="btn center" to={`/items/${cur.item.id}`}>刷り記録を入れる</Link>
+          <Link className="btn center" to={`/items/${cur.item.id}?tab=print`}>刷り記録を入れる</Link>
         </div>
       ) : (
         <>

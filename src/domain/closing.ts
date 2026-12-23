@@ -20,6 +20,8 @@ export interface CountRow {
   /** counted − theo */
   diff: number;
   handling: CountHandling | null;
+  /** 数えた(実数を入れたか「合っている」を押した)。まだなら、counted は理論残数を仮に入れたもの */
+  done: boolean;
 }
 
 /** 品目ごとの理論残数・実数・差異の扱い。実数が未入力なら理論残数(0未満なら0)とみなす */
@@ -40,7 +42,7 @@ export function planCounts(s: EventSnapshot): CountRow[] {
       if (diff < 0 && !['add_sale', 'lost', 'keep'].includes(handling ?? '')) handling = 'add_sale';
       if (diff > 0 && !['fix_bring', 'keep'].includes(handling ?? '')) handling = 'fix_bring';
       if (diff === 0) handling = null;
-      return { item, theo, counted, diff, handling };
+      return { item, theo, counted, diff, handling, done: !!row };
     });
 }
 

@@ -1,13 +1,14 @@
 import { ItemConsign } from '../components/ConsignGlance';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../app/db';
 import { usePref } from '../app/prefs';
 import { useCtx } from '../app/useCtx';
 import { ConfirmButton } from '../components/ConfirmButton';
 import { NumberField } from '../components/NumberField';
 import { PageHeader } from '../components/PageHeader';
+import { PageTabs } from '../components/PageTabs';
 import { PrintPlan } from '../components/PrintPlan';
 import { useToast } from '../components/Toast';
 import type { ItemKind } from '../db/types';
@@ -22,8 +23,14 @@ import { todayIso, yen } from '../lib/format';
 const NEW_OWNER = '__new__';
 
 // 品目の登録・編集(F-101〜104)と刷り記録(F-102)
+// 別の品目に切り替わったら作り直す(前の品目の入力を残さない)
 export function ItemEditPage() {
   const { itemId } = useParams();
+  return <ItemForm key={itemId ?? 'new'} itemId={itemId} />;
+}
+
+function ItemForm({ itemId }: { itemId: string | undefined }) {
+  const [params, setParams] = useSearchParams();
   const isNew = !itemId || itemId === 'new';
   const ctx = useCtx();
   const navigate = useNavigate();
@@ -145,11 +152,29 @@ export function ItemEditPage() {
 
   const be = item && item.kind !== 'set' ? breakEvenQty(fixedCost, item.price) : null;
 
-  return (
-    <main className="page">
-      <PageHeader title={item ? item.name : '品目を追加'} back="/items" backLabel="品目" />
+  // 自分の本・グッズは、刷り記録と費用を別のタブに分ける。目安の画面から来たとき(?plan=1)は、そのタブを開く
+  const hasPrint = !!item && item.kind !== 'set' && isOwn;
+  const tab = hasPrint && (params.get('tab') === 'print' || (params.get('plan') === '1' && params.get('tab') !== 'info')) ? 'print' : 'info';
+  const dirty = !!item && loaded && (
+    form.name !== item.name || form.price !== String(item.price) || form.ownerId !== item.owner_id || form.low !== String(item.low_threshold)
+    || form.color !== (item.color ?? null) || form.issuedOn !== (item.issued_on ?? '') || form.memo !== (item.memo ?? '')
+  );
 
-      <form className="card form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+  return (
+    <>
+    <main className="page">
+      <PageHeader
+        title={item ? item.name : '品目を追加'} back="/items" backLabel="品目"
+        below={hasPrint ? (
+          <PageTabs
+            label="品目の内容" current={tab} onSelect={(k) => setParams(k === 'info' ? (params.get('plan') ? { tab: 'info' } : {}) : { tab: k }, { replace: true })}
+            tabs={[['info', '基本', yen(item.price)], ['print', '刷り記録と費用', printed ? `${printed}部・${yen(fixedCost)}` : '未入力']]}
+          />
+        ) : undefined}
+      />
+
+      <section className="prep-panel" hidden={tab !== 'info'} aria-label="基本">
+      <form id="item-form" className="card form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <label htmlFor="item-name">品目名</label>
         <input id="item-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="新刊「夜行列車の記録」" />
 
@@ -233,6 +258,9 @@ export function ItemEditPage() {
           </>
         )}
 
+        <details className="prep-more" open={!!item && (!!item.issued_on || !!item.memo)}>
+        <summary>くわしい設定</summary>
+        <div className="form-more">
         <label htmlFor="item-low">「残りわずか」と表示する部数</label>
         <input id="item-low" inputMode="numeric" value={form.low} onChange={(e) => setForm({ ...form, low: e.target.value.replace(/\D/g, '') })} />
 
@@ -241,8 +269,11 @@ export function ItemEditPage() {
         <label htmlFor="item-memo">メモ<small className="k">(任意。判型・ページ数・印刷所など)</small></label>
         <textarea id="item-memo" rows={2} maxLength={2000} value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
 
+        </div>
+        </details>
+
         {error && <p className="error">{error}</p>}
-        <button className="btn primary">{item ? '保存する' : '登録する'}</button>
+        {!item && <button className="btn primary">登録する</button>}
       </form>
 
       {item && (
@@ -280,8 +311,10 @@ export function ItemEditPage() {
         </>
       )}
 
-      {item && item.kind !== 'set' && isOwn && (
-        <>
+      </section>
+
+      {hasPrint && (
+        <section className="prep-panel" hidden={tab !== 'print'} aria-label="刷り記録と費用">
           {trackHome && <h3 className="section">在庫</h3>}
           {trackHome && <div className="card">
             {data.storages.filter((l) => !l.archived_at || (data.stock.get(`${item.id}|${l.id}`) ?? 0) !== 0).map((l) => (
@@ -355,10 +388,10 @@ export function ItemEditPage() {
             {prodError && <p className="error">{prodError}</p>}
           </form>
           <PrintPlan item={item} ctx={ctx} />
-        </>
+        </section>
       )}
 
-      {item && (
+      {item && tab === 'info' && (
         <button
           className="link-btn"
           onClick={async () => {
@@ -370,7 +403,7 @@ export function ItemEditPage() {
         </button>
       )}
 
-      {item && (item.deleted_at ? (
+      {item && tab === 'info' && (item.deleted_at ? (
         <div className="card">
           <p className="note">この品目は削除済みです。</p>
           <button className="btn" onClick={async () => { await restoreItem(db, item.id); toast('元に戻しました'); }}>元に戻す</button>
@@ -391,5 +424,12 @@ export function ItemEditPage() {
         />
       ))}
     </main>
+    {dirty && (
+      <div className="save-bar end" role="region" aria-label="まだ保存していない変更">
+        <span>変更は、まだ保存していません</span>
+        <button className="btn primary" form="item-form">保存する</button>
+      </div>
+    )}
+    </>
   );
 }

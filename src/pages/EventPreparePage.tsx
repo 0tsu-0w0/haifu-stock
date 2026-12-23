@@ -12,6 +12,7 @@ import { ReservationsCard } from '../components/Reservations';
 import { NewItemForEvent } from '../components/NewItemForEvent';
 import { NumberField } from '../components/NumberField';
 import { PageHeader } from '../components/PageHeader';
+import { PageTabs } from '../components/PageTabs';
 import { useToast } from '../components/Toast';
 import type { ExpenseCategory, Item } from '../db/types';
 import {
@@ -369,13 +370,7 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
       <PageHeader
         title={isNew ? 'イベントを作る' : 'イベントの準備'} sub={isNew ? undefined : data.event?.name}
         below={!isNew && lines ? (
-          <div className="prep-tabs" role="tablist" aria-label="準備の内容">
-            {tabs.map(([k, label, status]) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => showTab(k)}>
-                <b>{label}</b><small>{status}</small>
-              </button>
-            ))}
-          </div>
+          <PageTabs tabs={tabs} current={tab} onSelect={showTab} label="準備の内容" />
         ) : undefined}
       />
       {locked && <p className="note">このイベントは終了処理を確定済みです。準備の内容は変えられません。</p>}

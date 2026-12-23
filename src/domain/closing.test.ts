@@ -107,3 +107,23 @@ describe('終了処理', () => {
     expect(cashDiffHints(0, items, [])).toEqual([]);
   });
 });
+
+describe('残数確認の「数えた」の印', () => {
+  it('実数を入れるか「合っている」を押すまでは、数えていないものとして扱う', async () => {
+    const { planCounts, saveCountFrom } = await import('./closing');
+    const { loadEventSnapshot } = await import('./snapshot');
+    const { createCircle, addSampleData } = await import('./setup');
+    const { freshDb } = await import('../test/helpers');
+    const db = freshDb('closing-done');
+    const ctx = await createCircle(db, 'テスト');
+    const ev = await addSampleData(db, ctx);
+    const rows = async () => planCounts((await loadEventSnapshot(db, ev.id))!);
+    const before = await rows();
+    expect(before.every((r) => !r.done && r.diff === 0)).toBe(true);
+    // 理論と同じ数で確かめると、差異なしのまま印だけ付く
+    await saveCountFrom(db, ctx, ev.id, before[0], before[0].counted);
+    const after = await rows();
+    expect(after[0]).toMatchObject({ done: true, diff: 0, handling: null, counted: before[0].counted });
+    expect(after.slice(1).every((r) => !r.done)).toBe(true);
+  });
+});

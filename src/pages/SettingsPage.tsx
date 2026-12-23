@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../app/AuthProvider';
 import { db } from '../app/db';
 import { useChoice, usePayMethods, usePref } from '../app/prefs';
@@ -10,6 +10,7 @@ import { AccountBar } from '../components/AccountBar';
 import { DataExport } from '../components/DataExport';
 import { EquipmentCard } from '../components/Equipment';
 import { PageHeader } from '../components/PageHeader';
+import { PageTabs } from '../components/PageTabs';
 import { RegisterTour } from '../components/RegisterTour';
 import { SyncStatus } from '../components/SyncStatus';
 import { AppVersion } from '../components/UpdateBanner';
@@ -20,7 +21,11 @@ import { saveDeviceName } from '../domain/devices';
 import { PAYMENT_LABEL } from '../domain/payment';
 
 // 設定: サークル名、保管場所の名前、受託元(持ち主)、ログイン
+const TABS = ['circle', 'device', 'data'] as const;
+type SettingsTab = (typeof TABS)[number];
+
 export function SettingsPage() {
+  const [params, setParams] = useSearchParams();
   const ctx = useCtx();
   const toast = useToast();
   const { role } = useAuth();
@@ -74,10 +79,20 @@ export function SettingsPage() {
   const consign = data.owners.filter((o) => !o.is_self).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   const archivedCount = consign.filter((o) => o.archived_at).length;
 
+  const asked = params.get('tab') as SettingsTab | null;
+  const tab: SettingsTab = asked && TABS.includes(asked) ? asked : 'circle';
+
   return (
     <main className="page">
-      <PageHeader title="設定" />
+      <PageHeader
+        title="設定"
+        below={<PageTabs
+          label="設定の内容" current={tab} onSelect={(k) => setParams(k === 'circle' ? {} : { tab: k }, { replace: true })}
+          tabs={[['circle', 'サークル'], ['device', 'この端末'], ['data', 'データとログイン']]}
+        />}
+      />
 
+      <section className="prep-panel" hidden={tab !== 'circle'} aria-label="サークル">
       <h3 className="section">サークル</h3>
       <form
         className="card form"
@@ -155,13 +170,17 @@ export function SettingsPage() {
         </form>
         <p className="note">受託手数料は、売上から差し引いて自分の収入にする割合です。しまった受託元は、品目の登録で選べなくなります。過去の記録と精算は残ります。</p>
       </div>
+      </section>
 
+      <section className="prep-panel" hidden={tab !== 'device'} aria-label="この端末">
       <h3 className="section">この端末の名前</h3>
       <DeviceNameCard />
 
       <h3 className="section">レジと表示(この端末だけ)</h3>
       <DisplaySettings owner />
+      </section>
 
+      <section className="prep-panel" hidden={tab !== 'data'} aria-label="データとログイン">
       <h3 className="section">同期の状態</h3>
       <SyncStatus />
 
@@ -171,6 +190,7 @@ export function SettingsPage() {
       <h3 className="section">ログイン</h3>
       <AccountBar />
       <AppVersion />
+      </section>
     </main>
   );
 }

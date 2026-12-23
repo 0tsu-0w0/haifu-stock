@@ -216,11 +216,16 @@ function SyncStep({ data, ctx }: { data: Data; ctx: Ctx }) {
 function CountStep({ data, ctx, rows }: { data: Data; ctx: Ctx; rows: CountRow[] }) {
   const toast = useToast();
   const bad = rows.filter((r) => r.diff !== 0).length;
+  const left = rows.filter((r) => !r.done).length;
   const save = (p: Promise<void>) => p.catch((e: Error) => toast(e.message));
   return (
     <>
-      <p className="lead">実際に数えた数を入れてください。最初は理論上の残数が入っています。</p>
-      <div className={`card ${bad ? 'warn' : 'good'}`}><b>{bad ? `差異のある品目 ${bad}件` : 'すべて一致しています'}</b></div>
+      <p className="lead">残った数を数え、記録と同じなら丸を押します。違うときは、数えた数に直してください。</p>
+      <div className={`card count-sum${bad ? ' warn' : left === 0 ? ' good' : ''}`} role="status">
+        <b>{left === 0 ? `${rows.length}品目すべて数えました` : `${rows.length}品目中 ${rows.length - left}品目を数えました`}</b>
+        <span>{bad ? `合わない品目が${bad}件あります` : left === 0 ? 'すべて合っています' : `あと${left}品目`}</span>
+      </div>
+      <div className="card prep">
       {rows.map((r) => {
         const owner = data.ownerById.get(r.item.owner_id);
         const choices: CountHandling[] = r.diff < 0 ? ['add_sale', 'lost', 'keep'] : r.diff > 0 ? ['fix_bring', 'keep'] : [];
@@ -229,17 +234,23 @@ function CountStep({ data, ctx, rows }: { data: Data; ctx: Ctx; rows: CountRow[]
           : h === 'fix_bring' ? `持ち込み数を${r.diff}部増やす`
           : HANDLING_LABEL[h];
         return (
-          <div key={r.item.id} className={`card${r.diff ? ' bad' : ''}`}>
-            <div className="rowx">
-              <span><b>{r.item.name}</b>{owner && !owner.is_self && <span className="ctag">受託: {owner.name}</span>}</span>
-            </div>
-            <div className="rowx">
-              <span className="k">理論 <b className={`num${r.theo < 0 ? ' neg-num' : ''}`}>{r.theo}</b></span>
+          <div key={r.item.id} className={`prep-row count-row${r.diff ? ' bad' : ''}`}>
+            <div className="prep-line">
+              <button
+                type="button" className={`count-ok${r.done ? ' on' : ''}`} disabled={r.done}
+                aria-label={r.done ? `${r.item.name}は数えました` : `${r.item.name}は${r.counted}部で合っている`}
+                onClick={() => void save(saveCountFrom(db, ctx, data.event.id, r, r.counted))}
+              >
+                <span aria-hidden="true">{r.done ? (r.diff ? '!' : '✓') : ''}</span>
+              </button>
+              <div className="prep-name">
+                <b>{r.item.name}</b>
+                <small className="k">記録では <b className={`num${r.theo < 0 ? ' neg-num' : ''}`}>{r.theo}</b>部{owner && !owner.is_self ? `・受託: ${owner.name}` : ''}</small>
+              </div>
               <NumberField
                 id={`count-${r.item.id}`}
                 label={`${r.item.name}の実数`}
                 value={r.counted}
-                big
                 onCommit={(v) => void save(saveCountFrom(db, ctx, data.event.id, r, v))}
               />
             </div>
@@ -268,6 +279,7 @@ function CountStep({ data, ctx, rows }: { data: Data; ctx: Ctx; rows: CountRow[]
           </div>
         );
       })}
+      </div>
     </>
   );
 }
@@ -345,9 +357,16 @@ function SettleStep(props: {
   const [fallback, setFallback] = useState<{ owner: string; text: string } | null>(null);
   const ownLeft = rows.filter((r) => data.ownerById.get(r.item.owner_id)?.is_self).reduce((a, r) => a + r.counted, 0);
   const consign = eventHasConsignment(data);
+  const uncounted = rows.filter((r) => !r.done);
 
   return (
     <>
+      {uncounted.length > 0 && (
+        <p className="warnnote">
+          まだ数えていない品目が{uncounted.length}件あります({uncounted.slice(0, 3).map((r) => r.item.name).join('、')}{uncounted.length > 3 ? ' など' : ''})。
+          このまま確定すると、記録どおりの数が残っているものとして扱います。
+        </p>
+      )}
       {consign && <h3>受託分の精算</h3>}
       {consign && money.settlements.length === 0 && <p className="note">受託分の販売はありません。</p>}
       {money.settlements.map((x) => (

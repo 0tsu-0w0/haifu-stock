@@ -716,7 +716,7 @@ body:has(.scrim) .toast.show { transform: translate(-50%, 0); }
 .save-bar .btn { flex: none; padding: 0 16px; }
 
 /* 準備: 内容ごとのタブ。名前の下に、いまの入力の様子を出す */
-.prep-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; background: var(--sunk); border-radius: 12px; padding: 4px; }
+.prep-tabs { display: grid; gap: 4px; background: var(--sunk); border-radius: 12px; padding: 4px; }
 .prep-tabs button { min-height: 48px; min-width: 0; border-radius: 9px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--ink-2); }
 .prep-tabs b { font-size: 13px; font-weight: 600; white-space: nowrap; }
 .prep-tabs small { font-size: 11px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.02em; }
@@ -751,3 +751,20 @@ body:has(.scrim) .toast.show { transform: translate(-50%, 0); }
 .prep-add span { min-width: 0; overflow-wrap: anywhere; }
 .prep-add .sbtn { flex: none; }
 .copy-prev { display: flex; flex-direction: column; gap: 8px; }
+
+/* 終了処理の残数確認: 左の丸は「数えた」の印 */
+.count-sum { gap: 2px; }
+.count-sum span { font-size: 13px; }
+.count-ok { width: 44px; height: 48px; margin-left: -8px; display: grid; place-items: center; flex: none; }
+.count-ok span { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line-2); background: var(--surface); display: grid; place-items: center; font-weight: 700; font-size: 15px; line-height: 1; }
+.count-ok:active span { background: var(--accent-soft); border-color: var(--accent); }
+.count-ok.on { cursor: default; }
+.count-ok.on span { background: var(--ok); border-color: var(--ok); color: var(--surface); }
+.count-row.bad .count-ok.on span { background: var(--danger); border-color: var(--danger); }
+.count-row .prep-name > b { line-height: 1.35; overflow-wrap: anywhere; }
+.count-row > .msg, .count-row > .chips { padding-left: 36px; }
+.count-row > .chips { padding-bottom: 6px; }
+
+.save-bar.end { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+.form-more { display: flex; flex-direction: column; gap: 8px; }
+.form .prep-more > summary { margin: 0; }
