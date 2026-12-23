@@ -13,12 +13,14 @@ import { useToast } from '../components/Toast';
 import type { Item, PaymentMethod, Txn } from '../db/types';
 import { endBreak, openBreak, startBreak } from '../domain/breaks';
 import { GIVE_LABEL, describeTxn } from '../domain/history';
-import { recordGiveaway, recordSale, voidTransaction } from '../domain/record';
+import { sellable } from '../domain/cart';
+import { correctSale, recordGiveaway, recordSale, voidTransaction } from '../domain/record';
 import { handReservation } from '../domain/reservations';
 import { profitTimeline } from '../domain/report';
 import { colorVar } from '../domain/colors';
 import { PAYMENT_LABEL } from '../domain/payment';
 import { hhmm, yen } from '../lib/format';
+import { readDraft, writeDraft } from '../app/cartDraft';
 import { useWakeLock } from '../app/useWakeLock';
 import { setUpdateBlocked } from '../app/update';
 import { useEventData } from './useEventData';
@@ -74,7 +76,8 @@ export function RegisterPage() {
   const [sheetItem, setSheetItem] = useState<Item | null>(null);
   // null = カートを使っていない(タップですぐ記録するときだけ)。決済で確定するときは、いつも空のカートから始める
   const [cart, setCart] = useState<Map<string, number> | null>(() => (instant ? null : new Map()));
-  const [cartZero, setCartZero] = useState(false);
+  // 記録を直しているときの、元の取引(履歴の「中身を直す」から)。決済したときに取り消す
+  const [replaces, setReplaces] = useState<string | null>(null);
   const [paid, setPaid] = useState<Paid>(null);
   // 「その他」: 受け取ったお札・硬貨を足していって、預かり金額にする
   const [tallyOpen, setTallyOpen] = useState(false);
@@ -143,6 +146,32 @@ export function RegisterPage() {
     setUpdateBlocked(cartBusy);
     return () => setUpdateBlocked(false);
   }, [cartBusy]);
+  // 途中のカートを端末に控え、開き直したら戻す(支払いのアプリに切り替えている間に閉じられることがある)
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !data) return;
+    restored.current = true;
+    const d = data.closing ? null : readDraft(eventId);
+    const target = d?.replaces ? data.txns.find((t) => t.id === d.replaces) : undefined;
+    const gone = !!d?.replaces && (!target || data.txns.some((t) => t.voids_txn_id === d.replaces));
+    const lines = d && !gone ? d.lines.filter(([id]) => data.itemById.has(id)) : [];
+    if (!d || lines.length === 0) {
+      writeDraft(eventId, null);
+      return;
+    }
+    setCart(new Map(lines));
+    setReplaces(d.replaces);
+    setMethod(d.method);
+    setPayInput(d.payInput);
+    setReason(d.reason);
+    setDiscountOpen(d.payInput !== '');
+    setPaid(d.paid);
+    if (!d.replaces) toast('途中だったカートを戻しました');
+  }, [data, eventId, toast]);
+  useEffect(() => {
+    if (!restored.current) return;
+    writeDraft(eventId, cart && cart.size > 0 ? { lines: [...cart], method, paid, payInput, reason, replaces, savedAt: Date.now() } : null);
+  }, [cart, method, paid, payInput, reason, replaces, eventId]);
   const [busy, setBusy] = useState(false);
   // 押した瞬間に立てる印(state は次の描画まで変わらないので、同時の連打を止められない)
   const busyRef = useRef(false);
@@ -160,10 +189,19 @@ export function RegisterPage() {
   const { event, eventItems, itemById, ownerById, summary, totals, float, last, linesByTxn, priceOf, closing, held } = data;
   const locked = !!closing;
   const inCart = (id: string) => cart?.get(id) ?? 0;
+  const original = replaces ? data.txns.find((t) => t.id === replaces) : undefined;
+  const originalLines = original ? linesByTxn.get(original.id) ?? [] : [];
+  // 直しているときは、売った時点の価格のまま計算する
+  const cartPrice = (item: Item) => originalLines.find((l) => l.item_id === item.id)?.unit_price ?? priceOf(item);
   // 売れる部数 = 残り − カートの分 − 取り置きの分(#11)
-  const heldOf = (id: string) => held.get(id) ?? 0;
-  const available = (item: Item) => (summary.get(item.id)?.remaining ?? 0) - inCart(item.id) - heldOf(item.id);
-  const soldOutMsg = (item: Item) => (heldOf(item.id) > 0 && (summary.get(item.id)?.remaining ?? 0) - inCart(item.id) > 0
+  const stock = { remaining: (id: string) => summary.get(id)?.remaining ?? 0, held, setComponents: data.setComponents };
+  const inUse = { cart: cart ?? [], replaced: originalLines.map((l): [string, number] => [l.item_id, l.qty]) };
+  const available = (item: Item) => sellable(item.id, { ...stock, ...inUse });
+  // 取り置きの分。セットは、構成品の取り置きのために組めない数
+  const heldOf = (id: string) => (itemById.get(id)?.kind === 'set'
+    ? Math.max(0, stock.remaining(id) - sellable(id, { ...stock, cart: [] }))
+    : held.get(id) ?? 0);
+  const soldOutMsg = (item: Item) => (sellable(item.id, { ...stock, ...inUse, held: new Map() }) > 0
     ? '残りは取り置きの分です。渡すときは上の「取り置き」から記録します'
     : '完売です。長押しで記録できます');
   // 確定後は残りを持ち帰っているので、持ち帰る前(撤収時点)の残数を見せる
@@ -216,9 +254,28 @@ export function RegisterPage() {
     }
   }
 
-  const addToCart = (item: Item, qty: number, zero = false) => {
+  const addToCart = (item: Item, qty: number) => {
     setCart((c) => new Map(c ?? []).set(item.id, (c?.get(item.id) ?? 0) + qty));
-    if (zero) setCartZero(true);
+    resetPay();
+  };
+  const removeOne = (item: Item) => {
+    const m = new Map(cart ?? []);
+    const q = (m.get(item.id) ?? 0) - 1;
+    if (q > 0) m.set(item.id, q);
+    else m.delete(item.id);
+    // 空になったら、値引きや預かり金額も残さない(次の人の会計に混ざるため)
+    if (m.size === 0) {
+      if (replaces) toast('直すのをやめました。元の記録はそのままです');
+      return exitCart();
+    }
+    setCart(m);
+    resetPay();
+  };
+  // 受け取る金額を入れたあとに中身が変わったら、入れ直してもらう(増えた分が値引きになってしまうため)
+  const resetPay = () => {
+    if (payInput === '') return;
+    setPayInput('');
+    toast('カートの中身が変わったので、受け取る金額を入れ直してください');
   };
 
   function tap(item: Item) {
@@ -277,7 +334,7 @@ export function RegisterPage() {
 
   const exitCart = () => {
     setCart(instant ? null : new Map());
-    setCartZero(false);
+    setReplaces(null);
     setPaid(null);
     setTallyOpen(false);
     setShowLines(true);
@@ -286,7 +343,7 @@ export function RegisterPage() {
     setReason('');
     setMethod('cash');
   };
-  const cartTotal = [...(cart ?? [])].reduce((a, [id, q]) => a + priceOf(itemById.get(id)!) * q, 0);
+  const cartTotal = [...(cart ?? [])].reduce((a, [id, q]) => a + cartPrice(itemById.get(id)!) * q, 0);
   // 値引き(F-409): 受け取る金額を入れると、元の合計との差を値引きとして記録する
   const payTotal = discountOpen && payInput !== '' ? Number(payInput) : cartTotal;
   const discount = cartTotal - payTotal;
@@ -305,16 +362,25 @@ export function RegisterPage() {
     busyRef.current = true;
     setBusy(true);
     try {
-      const ok = await undoable(
-      recordSale(db, ctx!, {
+      const input = {
         eventId,
         lines: [...cart].map(([itemId, qty]) => ({ itemId, qty })),
         paidAmount,
-        zeroStockOverride: cartZero,
+        zeroStockOverride: [...cart.keys()].some((id) => available(itemById.get(id)!) < 0),
         discount: Math.max(0, discount),
         note: reason || undefined,
         paymentMethod: method,
-      }),
+      };
+      if (replaces) {
+        // 直した記録には「元に戻す」を出さない(元の記録は取り消し済みで、戻すと両方なくなるため)
+        await correctSale(db, ctx!, replaces, input);
+        vibrate([15, 60, 15]);
+        toast(`記録を直しました ${yen(payTotal)}`);
+        exitCart();
+        return;
+      }
+      const ok = await undoable(
+      recordSale(db, ctx!, input),
       `${instant ? '' : '決済 '}${yen(payTotal)}${method !== 'cash' ? `(${PAYMENT_LABEL[method]})` : ''}${instant ? ' を記録' : ''}${discount > 0 ? `(値引き ${yen(discount)})` : ''}${change}`,
       [15, 60, 15],
       );
@@ -322,6 +388,8 @@ export function RegisterPage() {
         setFlash((f) => ({ total: payTotal, change: paidAmount !== null ? paidAmount - payTotal : null, discount: Math.max(0, discount), method, n: (f?.n ?? 0) + 1 }));
         exitCart();
       }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -333,7 +401,7 @@ export function RegisterPage() {
       <header className="top">
         <div className="bar">
           {cart && cart.size > 0 ? (
-            <div className="ev"><b>{event.name}</b><span>カートの途中です</span></div>
+            <div className="ev"><b>{event.name}</b><span>{original ? '記録を直しています' : 'カートの途中です'}</span></div>
           ) : (
             <Link className="ev" to="/">
               <b>{event.name}</b>
@@ -366,7 +434,8 @@ export function RegisterPage() {
           </div>
         )}
         <div className="mode">
-          {!cart ? <span>タップで1部記録・長押しでメニュー</span>
+          {original ? <span className="cart-on">{hhmm(original.recorded_at)} の記録を直しています</span>
+            : !cart ? <span>タップで1部記録・長押しでメニュー</span>
             : instant ? <span className="cart-on">カートモード:タップで追加</span>
             : cart.size > 0 ? <span className="cart-on">カート {[...cart.values()].reduce((a, q) => a + q, 0)}部・「決済」で記録</span>
             : <span>タップでカートに入れ、「決済」で記録</span>}
@@ -446,7 +515,7 @@ export function RegisterPage() {
 
       {cart && (instant || cart.size > 0) && (
         <CartPanel
-          cart={cart} setCart={setCart} itemById={itemById} priceOf={priceOf} available={available} addToCart={addToCart}
+          cart={cart} removeOne={removeOne} itemById={itemById} priceOf={cartPrice} available={available} addToCart={addToCart}
           onSoldOut={() => toast('完売です。長押しで記録できます')}
           showLines={showLines} setShowLines={setShowLines}
           cartTotal={cartTotal} payTotal={payTotal} discount={discount}
@@ -482,15 +551,15 @@ export function RegisterPage() {
               if (cart && cart.size > 0 && armed !== 'clear') return setArmed('clear');
               setArmed(null);
               exitCart();
-              toast(cart && cart.size > 0 ? 'カートを空にしました' : 'カートを閉じました');
+              toast(replaces ? '直すのをやめました。元の記録はそのままです' : cart && cart.size > 0 ? 'カートを空にしました' : 'カートを閉じました');
             }}
           >
-            {armed === 'clear' ? 'もう一度押すと空に' : 'やめる'}<small>{cart && cart.size > 0 ? `カートの${cart.size}品目を消す` : 'カートを閉じる'}</small>
+            {armed === 'clear' ? (replaces ? 'もう一度押すとやめる' : 'もう一度押すと空に') : 'やめる'}<small>{replaces ? '元の記録のまま' : cart && cart.size > 0 ? `カートの${cart.size}品目を消す` : 'カートを閉じる'}</small>
           </button>
         )}
         {cart ? (
           <button className="fbtn primary" disabled={busy || cart.size === 0} onClick={() => void checkout()}>
-            {instant ? '記録する' : '決済'}<small className="num">{cart.size ? yen(payTotal) : '品目をタップしてください'}</small>
+            {replaces ? '直して記録' : instant ? '記録する' : '決済'}<small className="num">{cart.size ? yen(payTotal) : '品目をタップしてください'}</small>
           </button>
         ) : (
           <button className="fbtn" onClick={() => !guard() && setCart(new Map())}>
@@ -539,7 +608,7 @@ export function RegisterPage() {
             );
           }}
           onSale={(qty, zero) => {
-            if (cart) return addToCart(sheetItem, qty, zero);
+            if (cart) return addToCart(sheetItem, qty);
             void undoable(
               recordSale(db, ctx, { eventId, lines: [{ itemId: sheetItem.id, qty }], zeroStockOverride: zero }),
               `${sheetItem.name}${qty > 1 ? ` ×${qty}` : ''} を記録${zero ? '(残数0)' : ''}`,

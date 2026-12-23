@@ -15,7 +15,7 @@ type Setter<T> = Dispatch<SetStateAction<T>>;
 /** レジのカート: 品目の一覧、合計、値引き(F-409)、預かり金額とお釣り。状態はレジの画面が持つ */
 export function CartPanel(props: {
   cart: Map<string, number>;
-  setCart: Setter<Map<string, number> | null>;
+  removeOne: (item: Item) => void;
   itemById: Map<string, Item>;
   priceOf: (item: Item) => number;
   available: (item: Item) => number;
@@ -43,7 +43,7 @@ export function CartPanel(props: {
   setMethod: (m: PaymentMethod) => void;
 }) {
   const {
-    cart, setCart, itemById, priceOf, available, addToCart, onSoldOut, showLines, setShowLines, cartTotal, payTotal, discount,
+    cart, removeOne, itemById, priceOf, available, addToCart, onSoldOut, showLines, setShowLines, cartTotal, payTotal, discount,
     discountOpen, setDiscountOpen, payInput, setPayInput, reason, setReason, paid, setPaid, paidAmount, tallyOpen, setTallyOpen,
     payMethods, method, setMethod,
   } = props;
@@ -64,12 +64,7 @@ export function CartPanel(props: {
               <span className="qty small">
                 <button
                   aria-label={`${item.name}を1部減らす`}
-                  onClick={() => setCart((c) => {
-                    const m = new Map(c ?? []);
-                    if (q <= 1) m.delete(id);
-                    else m.set(id, q - 1);
-                    return m;
-                  })}
+                  onClick={() => removeOne(item)}
                 >−</button>
                 <span className="num">{q}</span>
                 <button
@@ -78,6 +73,7 @@ export function CartPanel(props: {
                 >+</button>
               </span>
               <span className="num">{yen(priceOf(item) * q)}</span>
+              {available(item) < 0 && <small className="cl-short">残りより {-available(item)}部多く入っています。このまま記録すると、残数がマイナスになります</small>}
             </div>
           );
         })}

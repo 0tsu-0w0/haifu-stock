@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { readDraft, writeDraft } from '../app/cartDraft';
 import { db } from '../app/db';
 import { useCtx } from '../app/useCtx';
 import { useDeviceNames } from '../app/useDeviceNames';
 import { EventNav } from '../components/EventNav';
 import { useToast } from '../components/Toast';
+import { draftFromSale } from '../domain/cart';
 import { deviceLabel } from '../domain/devices';
 import { filterHistory, historyRows, type HistoryFilter, type HistoryRow } from '../domain/history';
 import { PAYMENT_LABEL, methodOf } from '../domain/payment';
@@ -15,7 +17,8 @@ import { useEventData } from './useEventData';
 const FILTERS: [HistoryFilter, string][] = [['all', 'すべて'], ['sale', '販売'], ['giveaway', '見本誌など'], ['voided', '取り消し済み']];
 
 // レジの履歴(F-404、F-1008)。どの端末の記録でも、ここから取り消せる。
-// 取り消しても記録は消えず、「取り消し済み」として残る
+// 取り消しても記録は消えず、「取り消し済み」として残る。
+// 部数や支払い方法の間違いは「中身を直す」でレジのカートに戻し、記録し直す
 export function HistoryPage() {
   const { eventId = '' } = useParams();
   const ctx = useCtx();
@@ -23,7 +26,8 @@ export function HistoryPage() {
   const data = useEventData(eventId);
   const toast = useToast();
   const [filter, setFilter] = useState<HistoryFilter>('all');
-  const [armed, setArmed] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const [open, setOpen] = useState<string | null>(null);
 
   const rows = useMemo(() => (data ? historyRows(data.txns, data.linesByTxn, data.itemById) : []), [data]);
   const shown = useMemo(() => filterHistory(rows, filter), [rows, filter]);
@@ -44,17 +48,25 @@ export function HistoryPage() {
   const labelOf = (id: string) => deviceLabel(names, id, ctx.deviceId);
 
   async function undo(r: HistoryRow) {
-    if (armed !== r.txn.id) {
-      setArmed(r.txn.id);
-      return;
-    }
-    setArmed(null);
+    setOpen(null);
     try {
       await voidTransaction(db, ctx!, r.txn.id);
       toast(`取り消し: ${r.label}`);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e));
     }
+  }
+
+  // 取り置きを渡した記録は、取り消すと取り置き中に戻る(直すと、取り置きとのつながりが切れる)
+  const handed = new Set(data.reservations.map((r) => r.transaction_id));
+  const canFix = (r: HistoryRow) => r.kind === 'sale' && r.txn.source === 'register' && !handed.has(r.txn.id);
+
+  function fix(r: HistoryRow) {
+    if (readDraft(eventId)) return toast('レジに途中のカートがあります。先に決済するか、空にしてください');
+    if (!writeDraft(eventId, draftFromSale(r.txn, data!.linesByTxn.get(r.txn.id) ?? [], Date.now()))) {
+      return toast('この端末では直せません。取り消してから、レジで記録し直してください');
+    }
+    navigate(`/events/${eventId}/register`, { replace: true });
   }
 
   return (
@@ -75,7 +87,7 @@ export function HistoryPage() {
 
         <div className="chips" role="group" aria-label="表示する記録">
           {FILTERS.map(([k, label]) => (
-            <button key={k} className="chip" aria-pressed={filter === k} onClick={() => { setFilter(k); setArmed(null); }}>
+            <button key={k} className="chip" aria-pressed={filter === k} onClick={() => { setFilter(k); setOpen(null); }}>
               {label}
             </button>
           ))}
@@ -101,12 +113,19 @@ export function HistoryPage() {
               <span className="amt num">{r.kind === 'sale' ? yen(r.amount) : '—'}</span>
               {!r.voided && !locked && (
                 <button
-                  className={`undo${armed === r.txn.id ? ' armed' : ''}`}
-                  onClick={() => void undo(r)}
-                  aria-label={armed === r.txn.id ? `${r.label} の取り消しを確定` : `${r.label} を取り消す`}
+                  className="undo"
+                  aria-expanded={open === r.txn.id}
+                  onClick={() => setOpen((o) => (o === r.txn.id ? null : r.txn.id))}
+                  aria-label={`${r.label} の記録を${canFix(r) ? '直す・取り消す' : '取り消す'}`}
                 >
-                  {armed === r.txn.id ? 'もう一度押す' : '取り消し'}
+                  {open === r.txn.id ? '閉じる' : canFix(r) ? '直す・取消' : '取り消し'}
                 </button>
+              )}
+              {!r.voided && !locked && open === r.txn.id && (
+                <div className="hr-acts">
+                  {canFix(r) && <button className="sbtn" onClick={() => fix(r)}>中身を直す</button>}
+                  <button className="sbtn danger" onClick={() => void undo(r)}>この記録を取り消す</button>
+                </div>
               )}
             </li>
           ))}

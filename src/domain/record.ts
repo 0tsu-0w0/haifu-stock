@@ -67,7 +67,8 @@ function txn(ctx: Ctx, at: string, t: Pick<Txn, 'event_id' | 'type'> & Partial<T
 
 export interface SaleInput {
   eventId: string;
-  lines: { itemId: string; qty: number }[];
+  /** unitPrice は、記録を直すときに売った時点の価格を保つために使う。省くと今の価格 */
+  lines: { itemId: string; qty: number; unitPrice?: number }[];
   paidAmount?: number | null;
   zeroStockOverride?: boolean;
   source?: 'register' | 'closing';
@@ -123,7 +124,7 @@ export async function recordSale(db: HaifuDB, ctx: Ctx, input: SaleInput): Promi
       const item = await db.items.get(l.itemId);
       if (!item) throw new Error('品目が見つかりません');
       const ei = await db.event_items.get([input.eventId, l.itemId]);
-      priced.push({ ...l, item, unitPrice: ei?.price_override ?? item.price });
+      priced.push({ ...l, item, unitPrice: l.unitPrice ?? ei?.price_override ?? item.price });
     }
     const total = priced.reduce((a, l) => a + l.unitPrice * l.qty, 0);
     if (discount > total) throw new Error('値引きが合計を超えています');
@@ -197,6 +198,25 @@ export async function voidTransaction(db: HaifuDB, ctx: Ctx, txnId: string): Pro
     const t = txn(ctx, nowIso(ctx), { event_id: target.event_id, type: 'void', voids_txn_id: txnId });
     await putAndQueue(db, 'transactions', t);
     return t;
+  });
+}
+
+/**
+ * 記録済みの販売を直す(F-404)。元の取引を取り消し、正しい中身を元の時刻で記録する。
+ * 2つを1つのトランザクションで書くので、途中で失敗しても元の記録は残る
+ */
+export async function correctSale(db: HaifuDB, ctx: Ctx, txnId: string, input: SaleInput): Promise<Txn> {
+  return db.transaction('rw', [...LEDGER_TABLES, ...READ_TABLES, 'reservations'], async () => {
+    const target = await db.transactions.get(txnId);
+    if (!target || target.type !== 'sale' || target.event_id !== input.eventId) throw new Error('直せる販売の記録が見つかりません');
+    const handed = await db.reservations.where('event_id').equals(input.eventId).filter((r) => r.transaction_id === txnId).count();
+    if (handed > 0) throw new Error('取り置きを渡した記録は直せません。取り消してから渡し直してください');
+    const old = await db.transaction_lines.where('transaction_id').equals(txnId).toArray();
+    const priceAt = new Map(old.map((l) => [l.item_id, l.unit_price]));
+    await voidTransaction(db, ctx, txnId);
+    return recordSale(db, { ...ctx, now: () => new Date(target.recorded_at) }, {
+      ...input, lines: input.lines.map((l) => ({ ...l, unitPrice: priceAt.get(l.itemId) })),
+    });
   });
 }
 

@@ -175,6 +175,7 @@ button.pill::after { content: ""; position: absolute; inset: -10px -4px; }
 .cart { border-top: 1px solid var(--line); background: var(--surface); padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
 .cart-lines { max-height: 22vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .cl { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; font-size: 14px; }
+.cl-short { grid-column: 1 / -1; font-size: 12px; color: var(--danger); }
 .empty-cart { font-size: 13px; color: var(--ink-3); text-align: center; padding: 6px 0; margin: 0; }
 .total { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding-top: 6px; }
 .total strong { font-size: 26px; }
@@ -255,7 +256,9 @@ select { height: 44px; border-radius: 8px; border: 1px solid var(--line-2); back
 /* 押す前と確認の文で幅を変えない(押した指の下でボタンが動かないように) */
 .hr .undo { grid-area: undo; width: 100%; min-height: 44px; font-size: 12px; color: var(--accent); padding: 0 4px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); }
 .hist.locked .hr { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "time what amt"; }
-.hr .undo.armed { color: var(--danger); border-color: var(--danger-line); background: var(--danger-bg); font-weight: 700; }
+.hr-acts { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; padding-bottom: 4px; }
+.hr-acts .sbtn { min-height: 44px; }
+.hr-acts .danger { color: var(--danger); border-color: var(--danger-line); background: var(--danger-bg); }
 .hr.void .label, .hr.void .amt { text-decoration: line-through; color: var(--ink-3); }
 .top .bar .icon-btn + .icon-btn { margin-left: -2px; }
 
