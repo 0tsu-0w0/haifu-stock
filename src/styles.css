@@ -144,9 +144,9 @@ button.pill::after { content: ""; position: absolute; inset: -10px -4px; }
   position: fixed; left: 50%; bottom: calc(140px + env(safe-area-inset-bottom, 0px)); width: min(448px, calc(100% - 32px));
   transform: translate(-50%, 12px); background: var(--ink); color: var(--bg); border-radius: 12px; padding: 11px 14px;
   display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px;
-  opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; z-index: 20;
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .18s, transform .18s, visibility 0s .18s; z-index: 20;
 }
-.toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); pointer-events: auto; transition-delay: 0s; }
 .toast button { color: var(--bg); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 
 .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 10; display: flex; align-items: flex-end; justify-content: center; }
@@ -277,7 +277,6 @@ select { height: 44px; border-radius: 8px; border: 1px solid var(--line-2); back
 .prep { gap: 0; padding: 4px 14px; }
 .prep-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .prep-row:last-child { border-bottom: 0; }
-.prep-row.off .check b { color: var(--ink-3); }
 .check { display: flex; gap: 10px; align-items: flex-start; }
 .check input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
 .check small { display: block; }
@@ -488,10 +487,6 @@ details[open] summary { margin-bottom: 6px; }
 /* 準備画面: 見出しの下の「この画面の中を移動」 */
 .phead { flex-wrap: wrap; }
 .phead-below { flex-basis: 100%; min-width: 0; }
-.jump { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 0 2px; }
-.jump::-webkit-scrollbar { display: none; }
-.jump button { flex: 1 0 auto; min-height: 40px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; }
-.jump button:active { background: var(--accent-soft); color: var(--accent); }
 
 /* 品目の色(レジで見分けるため)。色だけに頼らず、品目名はいつも出す */
 :root {
@@ -719,3 +714,40 @@ body:has(.scrim) .toast.show { transform: translate(-50%, 0); }
 .save-bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--surface); border-top: 1px solid var(--accent); }
 .save-bar span { flex: 1; min-width: 0; font-size: 13px; line-height: 1.4; }
 .save-bar .btn { flex: none; padding: 0 16px; }
+
+/* 準備: 内容ごとのタブ。名前の下に、いまの入力の様子を出す */
+.prep-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; background: var(--sunk); border-radius: 12px; padding: 4px; }
+.prep-tabs button { min-height: 48px; min-width: 0; border-radius: 9px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--ink-2); }
+.prep-tabs b { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.prep-tabs small { font-size: 11px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.02em; }
+.prep-tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2); }
+.prep-tabs button[aria-selected="true"] b { color: var(--accent); font-weight: 700; }
+.prep-panel { display: flex; flex-direction: column; gap: 12px; }
+.prep-panel > * { flex-shrink: 0; }
+.prep-panel[hidden], .form[hidden] { display: none; }
+.prep-row { gap: 4px; padding: 6px 0; }
+.prep-line { display: flex; align-items: center; gap: 0; }
+/* 四角は小さいまま、押せる範囲を44pxにする */
+.prep-box { width: 36px; min-height: 48px; display: flex; align-items: center; flex: none; }
+.prep-box input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.prep-name { flex: 1; min-width: 0; padding-right: 8px; }
+.prep-name label { display: block; padding: 4px 0 1px; line-height: 1.35; overflow-wrap: anywhere; }
+.prep-name small { display: block; font-size: 12px; line-height: 1.4; }
+.prep-row.off .prep-name b { color: var(--ink-3); }
+.prep-meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.prep-link { min-height: 28px; font-size: 12px; color: var(--accent); }
+.prep-link .num { color: var(--ink-2); }
+.prep-line .qty { flex: none; }
+.prep-price { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 36px; }
+.prep-price .k { font-size: 12px; min-width: 0; }
+.prep-row .bring-hint, .prep-row > .msg { padding-left: 36px; }
+.prep-more > summary { min-height: 44px; margin: -6px 0; display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; list-style: none; }
+.prep-more > summary::-webkit-details-marker { display: none; }
+.prep-more > summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border: solid var(--ink-2); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-2px, -2px); }
+.prep-more[open] > summary::after { transform: rotate(225deg) translate(-2px, -2px); }
+.prep-more[open] > summary { margin-bottom: 4px; }
+.prep-add { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.prep-add small { display: block; }
+.prep-add span { min-width: 0; overflow-wrap: anywhere; }
+.prep-add .sbtn { flex: none; }
+.copy-prev { display: flex; flex-direction: column; gap: 8px; }

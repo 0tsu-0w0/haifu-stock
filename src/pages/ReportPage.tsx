@@ -160,7 +160,7 @@ export function ReportPage() {
         {pt && pt.fixed === 0 ? (
           <div className="card">
             <p className="note">このイベントの経費が未入力です。出展費や交通費を入れると、何時に経費を取り戻したかを出せます。</p>
-            <Link className="btn center" to={`/events/${eventId}/prepare`}>経費を入れる</Link>
+            <Link className="btn center" to={`/events/${eventId}/prepare?tab=expenses`}>経費を入れる</Link>
           </div>
         ) : pt && pt.points.length > 1 ? (
           <ProfitChart pt={pt} />

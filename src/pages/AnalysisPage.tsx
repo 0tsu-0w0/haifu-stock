@@ -363,7 +363,7 @@ function EventBreakEven({ data, selected, onSelect }: { data: AnalysisData; sele
         <div className="card">
           <p>このイベントの経費が未入力です。</p>
           <p className="note">出展費や交通費を入れると、いくら売れば黒字になるかを出せます。</p>
-          <Link className="btn center" to={`/events/${snap.event.id}/prepare`}>経費を入れる</Link>
+          <Link className="btn center" to={`/events/${snap.event.id}/prepare?tab=expenses`}>経費を入れる</Link>
         </div>
       ) : be.breakEvenSales === null ? (
         <div className="card">

@@ -10,11 +10,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // 先に薄くして隠し、見えなくなってから中身を消す(同時に消すと、文字のない帯が一瞬見えるため)
+  // 隠すだけで、中身は残す(消すと、薄れていくあいだに文字のない帯が見えるため)。隠れているあいだは CSS の visibility で押せない・読まれない
   const close = useCallback(() => {
     clearTimeout(timer.current);
     setOpen(false);
-    timer.current = setTimeout(() => setToast(null), 250);
   }, []);
 
   const show = useCallback<Show>((message, action) => {
@@ -28,7 +27,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={show}>
       {children}
       <div className={`toast${open ? ' show' : ''}`} role="status" aria-live="polite">
-        <span>{toast?.message}</span>
+        <span key={toast?.key}>{toast?.message}</span>
         {toast?.action && (
           <button
             onClick={() => {
