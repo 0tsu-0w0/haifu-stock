@@ -82,7 +82,7 @@ export function HistoryPage() {
         </div>
 
         {shown.length === 0 && <p className="note">該当する記録はありません。</p>}
-        <ul className="hist">
+        <ul className={`hist${locked ? ' locked' : ''}`}>
           {shown.map((r) => (
             <li key={r.txn.id} className={`hr${r.voided ? ' void' : ''}`}>
               <time className="num">{hhmm(r.txn.recorded_at)}</time>
@@ -105,7 +105,7 @@ export function HistoryPage() {
                   onClick={() => void undo(r)}
                   aria-label={armed === r.txn.id ? `${r.label} の取り消しを確定` : `${r.label} を取り消す`}
                 >
-                  {armed === r.txn.id ? 'もう一度押すと取り消し' : '取り消し'}
+                  {armed === r.txn.id ? 'もう一度押す' : '取り消し'}
                 </button>
               )}
             </li>

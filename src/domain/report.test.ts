@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { getMeta } from '../db/local';
 import { freshDb } from '../test/helpers';
-import { eventItemsCsv, eventMoneyCsv, eventsCsv, exportBackup, fileSafe, importBackup, movementsCsv, salesCsv, toCsv } from './backup';
+import {
+  allCsvFiles, eventItemsCsv, eventMoneyCsv, eventsCsv, expensesCsv, exportBackup, fileSafe, importBackup, itemsCsv, movementsCsv, printRunsCsv, salesCsv, toCsv,
+} from './backup';
 import { addPrintRun, prepareEvent, recordStocktake, saveEventInfo, saveExpense, saveItem, saveOwner, saveSortOrder } from './catalog';
 import { computeMoney, planCounts } from './closing';
 import { stockByLocation } from './ledger';
@@ -158,6 +160,18 @@ describe('バックアップとCSV(F-1002、F-707)', () => {
 
     expect(fileSafe('コミティア 150/秋: "特別"')).toBe('コミティア_150_秋_特別');
 
+    // 全部まとめて: 7つのCSV。どれも BOM 付きで、見出しから始まる
+    const bundle = await allCsvFiles(db, ctx.circleId);
+    expect(bundle.map((f) => f.name)).toEqual(['取引明細.csv', '在庫の履歴.csv', 'イベント別の集計.csv', '品目.csv', '刷り記録.csv', '経費.csv', '委託の報告.csv']);
+    expect(bundle.every((f) => f.text.charCodeAt(0) === 0xfeff)).toBe(true);
+    const itemRows = (await itemsCsv(db, ctx.circleId)).split('\r\n');
+    expect(itemRows[0].startsWith('品目,種別,持ち主,価格')).toBe(true);
+    expect(itemRows.some((l) => l.startsWith(`${a.name},本,自分,`))).toBe(true);
+    expect(itemRows.some((l) => l.includes('サークルB'))).toBe(true);
+    const runs = (await printRunsCsv(db, ctx.circleId)).split('\r\n');
+    expect(runs[0]).toBe('刷った日,品目,持ち主,版,部数,印刷費,1部あたり,印刷所');
+    expect(runs.length).toBeGreaterThan(1);
+
     // 収支: 経費の内訳と収支、受託元ごとの精算が出る。金額は終了処理と同じ計算
     await saveExpense(db, ctx, { eventId: ev.id, category: 'booth_fee', planned: 7000, actual: null });
     const snap = (await loadEventSnapshot(db, ev.id))!;
@@ -169,5 +183,7 @@ describe('バックアップとCSV(F-1002、F-707)', () => {
     expect(money).toContain('経費,合計,7000');
     expect(money.find((l) => l.startsWith('収支,'))!.endsWith(`,${m.profit}`)).toBe(true);
     expect(money.some((l) => l.startsWith('受託の精算,サークルB: 支払う金額,'))).toBe(true);
+    const exps = (await expensesCsv(db, ctx.circleId)).split('\r\n');
+    expect(exps).toEqual(['開催日,イベント,種類,内容,予定額,実額,計上する金額,備品', '2026-05-01,コミティア,出展費,出展費,7000,,7000,']);
   });
 });

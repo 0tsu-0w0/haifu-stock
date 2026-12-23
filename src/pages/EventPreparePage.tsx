@@ -233,12 +233,12 @@ export function EventPreparePage() {
     toast(`${hinted.length}品目に目安を入れました。「持ち込みを反映する」を押すまで在庫は動きません`);
   }
 
-  const changed = lines && ordered.some((i) => {
+  const changedCount = !lines ? 0 : ordered.filter((i) => {
     const l = lineOf(i.id);
     const ei = data.eventItems.find((e) => e.item_id === i.id);
     return l && ((l.included !== (!!ei && !ei.removed_at)) || (l.included && i.kind !== 'set' && l.bring !== (data.prepared.get(i.id) ?? 0))
       || (l.included && (l.priceOverride ?? null) !== (ei?.price_override ?? null)));
-  });
+  }).length;
 
   // 既定のコピー元: このイベントより前で、いちばん新しいもの
   const defaultFrom = data.others.find((e) => !data.event || e.held_on <= data.event.held_on) ?? data.others[0];
@@ -422,9 +422,6 @@ export function EventPreparePage() {
               onCreated={(id, bring) => setLines((m) => new Map(m ?? []).set(id, { itemId: id, included: true, bring, priceOverride: null }))}
             />
           )}
-          <button className="btn primary" disabled={busy || locked || !changed} onClick={() => void applyBring()}>
-            {changed ? '持ち込みを反映する' : '持ち込みは反映済みです'}
-          </button>
           {trackHome ? <p className="note">反映すると、{hasConsignors(data.owners) ? <>自分の品目は{home?.name ?? '自宅'}からイベントへ、受託品は預かりとして</> : <>{home?.name ?? '自宅'}からイベントへ</>}在庫が動きます。あとで数を変えると、差の分だけ動きます。</p>
             : <p className="note">反映すると、レジで売れる数が決まります。あとで数を変えても直せます。</p>}
 
@@ -538,6 +535,12 @@ export function EventPreparePage() {
         </>
       )}
     </main>
+    {!isNew && !locked && changedCount > 0 && (
+      <div className="save-bar" role="region" aria-label="まだ反映していない持ち込み">
+        <span>{changedCount}品目の変更は、まだレジに反映していません</span>
+        <button className="btn primary" disabled={busy} onClick={() => void applyBring()}>持ち込みを反映する</button>
+      </div>
+    )}
     {!isNew && <EventNav eventId={eventId!} current="prepare" />}
     </>
   );

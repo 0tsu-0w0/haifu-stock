@@ -6,6 +6,8 @@ import { GIVE_LABEL } from './history';
 import { activeTxnIds, lineAmount } from './ledger';
 import { eventReport } from './report';
 import { loadEventSnapshot } from './snapshot';
+import { EXPENSE_LABEL } from './catalog';
+import { storageStock } from './stock';
 import { PAYMENT_LABEL, methodOf } from './payment';
 
 // バックアップの書き出しと読み込み(F-1002)、CSVの書き出し(F-707)
@@ -240,6 +242,83 @@ export async function eventsCsv(db: HaifuDB, circleId: string): Promise<string> 
     out.push([e.held_on, e.name, r.amount, r.qty, r.txnCount, r.perCustomer, r.discount, own, r.amount - own, expenses, m.cost, m.fee, m.profit]);
   }
   return toCsv(out);
+}
+
+const KIND_LABEL: Record<string, string> = { book: '本', goods: 'グッズ', set: 'セット' };
+
+/** 品目: 1行が1品目(削除したものは除く)。保管場所の在庫は、保管場所ごとの合計 */
+export async function itemsCsv(db: HaifuDB, circleId: string): Promise<string> {
+  const { ownerName } = await lookups(db, circleId);
+  const items = (await db.items.where('circle_id').equals(circleId).toArray())
+    .filter((i) => !i.deleted_at)
+    .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const stock = await storageStock(db, circleId);
+  const atStorage = new Map<string, number>();
+  for (const [k, n] of stock) {
+    const id = k.slice(0, k.indexOf('|'));
+    atStorage.set(id, (atStorage.get(id) ?? 0) + n);
+  }
+  const runs = (await db.print_runs.toArray()).filter((r) => r.circle_id === circleId);
+  const out: (string | number | null)[][] = [['品目', '種別', '持ち主', '価格', '発行日', '刷った部数', '印刷費', '保管場所の在庫', '残りわずかの部数', 'しまった', 'メモ']];
+  for (const i of items) {
+    const mine = runs.filter((r) => r.item_id === i.id);
+    out.push([
+      i.name, KIND_LABEL[i.kind] ?? i.kind, ownerName(i), i.price, i.issued_on ?? '',
+      mine.reduce((a, r) => a + r.qty, 0), mine.reduce((a, r) => a + r.total_cost, 0),
+      i.kind === 'set' ? null : atStorage.get(i.id) ?? 0, i.low_threshold, i.archived_at ? 'しまった' : '', i.memo ?? '',
+    ]);
+  }
+  return toCsv(out);
+}
+
+/** 刷り記録: 1行が1回の印刷(F-102) */
+export async function printRunsCsv(db: HaifuDB, circleId: string): Promise<string> {
+  const { itemById, ownerName } = await lookups(db, circleId);
+  const runs = (await db.print_runs.toArray())
+    .filter((r) => r.circle_id === circleId)
+    .sort((a, b) => (a.printed_on ?? '').localeCompare(b.printed_on ?? '') || a.edition - b.edition);
+  const out: (string | number | null)[][] = [['刷った日', '品目', '持ち主', '版', '部数', '印刷費', '1部あたり', '印刷所']];
+  for (const r of runs) {
+    const item = itemById.get(r.item_id);
+    out.push([
+      r.printed_on ?? '', item?.name ?? '', ownerName(item), r.edition === 1 ? '初版' : `第${r.edition}版`,
+      r.qty, r.total_cost, r.qty ? Math.round(r.total_cost / r.qty) : null, r.printer ?? '',
+    ]);
+  }
+  return toCsv(out);
+}
+
+/** 経費: 1行が1件(F-309・F-310)。金額を0にして消したものは除く */
+export async function expensesCsv(db: HaifuDB, circleId: string): Promise<string> {
+  const { eventById } = await lookups(db, circleId);
+  const exps = (await db.expenses.toArray())
+    .filter((e) => e.circle_id === circleId && ((e.planned_amount ?? 0) > 0 || (e.actual_amount ?? 0) > 0))
+    .map((e) => ({ e, ev: eventById.get(e.event_id) }))
+    .filter((x) => x.ev && !x.ev.deleted_at)
+    .sort((a, b) => a.ev!.held_on.localeCompare(b.ev!.held_on));
+  const out: (string | number | null)[][] = [['開催日', 'イベント', '種類', '内容', '予定額', '実額', '計上する金額', '備品']];
+  for (const { e, ev } of exps) {
+    out.push([
+      ev!.held_on, ev!.name, EXPENSE_LABEL[e.category] ?? e.category, e.label ?? '',
+      e.planned_amount, e.actual_amount, e.actual_amount ?? e.planned_amount ?? 0, e.equipment_id ? '備品' : '',
+    ]);
+  }
+  return toCsv(out);
+}
+
+/**
+ * 全部のCSVを、1つの ZIP にまとめるためのファイルの並び(F-707)。
+ * 中身は設定の「データ」の各ボタンで書き出すものと同じ。Excel で文字化けしないよう、それぞれに BOM を付ける
+ */
+export async function allCsvFiles(db: HaifuDB, circleId: string): Promise<{ name: string; text: string }[]> {
+  const make: [string, (db: HaifuDB, circleId: string) => Promise<string>][] = [
+    ['取引明細.csv', salesCsv], ['在庫の履歴.csv', movementsCsv], ['イベント別の集計.csv', eventsCsv],
+    ['品目.csv', itemsCsv], ['刷り記録.csv', printRunsCsv], ['経費.csv', expensesCsv], ['委託の報告.csv', consignCsv],
+  ];
+  const out: { name: string; text: string }[] = [];
+  const bom = String.fromCharCode(0xfeff);
+  for (const [name, fn] of make) out.push({ name, text: bom + (await fn(db, circleId)) });
+  return out;
 }
 
 /** 委託の報告: 1行が報告の1品目(F-602)。手数料と入金の日は、報告ごとに同じ値が入る */
