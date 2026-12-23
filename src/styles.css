@@ -798,3 +798,9 @@ body:has(.scrim) .toast.show { transform: translate(-50%, 0); }
 /* 畳んだ中のカードは、枠を重ねずに区切り線だけにする */
 .prep-more > .card { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 0; }
 .prep-name > b { line-height: 1.35; overflow-wrap: anywhere; display: block; }
+
+/* 品目の「手元の在庫」 */
+.stock-row { display: flex; flex-direction: column; gap: 8px; }
+.stock-row + .stock-row { border-top: 1px solid var(--line); padding-top: 10px; }
+.stock-row label { font-size: 13px; color: var(--ink-2); }
+.stock-row select { max-width: 60%; }

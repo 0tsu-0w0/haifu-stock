@@ -10,6 +10,7 @@ import { NumberField } from '../components/NumberField';
 import { PageHeader } from '../components/PageHeader';
 import { PageTabs } from '../components/PageTabs';
 import { PrintPlan } from '../components/PrintPlan';
+import { StockFix } from '../components/StockFix';
 import { useToast } from '../components/Toast';
 import type { ItemKind } from '../db/types';
 import { shrinkImage } from '../lib/image';
@@ -217,7 +218,7 @@ function ItemForm({ itemId }: { itemId: string | undefined }) {
             {item && form.ownerId !== item.owner_id && (
               <p className="warnnote">
                 持ち主を付け替えると、過去のイベントのレポート・収支・精算書も、新しい持ち主で計算し直します(終了処理を済ませたイベントも含む)。
-                在庫の数は変わりません。手元の数が合わなくなったら、品目の一覧の「棚卸し」で直してください。
+                在庫の数は変わりません。手元の数が合わなくなったら、「刷り記録と費用」の「手元の在庫」で直してください。
               </p>
             )}
             {form.ownerId === NEW_OWNER && (
@@ -315,12 +316,13 @@ function ItemForm({ itemId }: { itemId: string | undefined }) {
 
       {hasPrint && (
         <section className="prep-panel" hidden={tab !== 'print'} aria-label="刷り記録と費用">
-          {trackHome && <h3 className="section">在庫</h3>}
-          {trackHome && <div className="card">
-            {data.storages.filter((l) => !l.archived_at || (data.stock.get(`${item.id}|${l.id}`) ?? 0) !== 0).map((l) => (
-              <div className="rowx" key={l.id}><span>{l.name}</span><b className="num">{data.stock.get(`${item.id}|${l.id}`) ?? 0}部</b></div>
-            ))}
-          </div>}
+          <h3 className="section">手元の在庫</h3>
+          <StockFix
+            ctx={ctx} itemId={item.id} itemName={item.name}
+            rows={data.storages
+              .map((loc) => ({ loc, qty: data.stock.get(`${item.id}|${loc.id}`) ?? 0 }))
+              .filter((r) => !r.loc.archived_at || r.qty !== 0)}
+          />
           <ItemConsign circleId={ctx.circleId} itemId={item.id} />
 
           <h3 className="section">刷り記録</h3>

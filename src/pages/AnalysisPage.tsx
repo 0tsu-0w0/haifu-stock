@@ -228,6 +228,7 @@ function ReprintCard({ plan, opts }: { plan: ReprintPlan; opts: ForecastOptions 
           }).join(' → ')}(次の{opts.plannedEvents}回)
         </p>
       </details>
+      <Link className="sub-link" to={`/items/${plan.item.id}?tab=print`}>手元の在庫が違うときは直す</Link>
       <Link className="sub-link" to={`/items/${plan.item.id}?plan=1`}>印刷所の価格表から、利益が大きい部数を調べる</Link>
     </div>
   );

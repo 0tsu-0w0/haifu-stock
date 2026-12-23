@@ -43,7 +43,6 @@ const LoginPage = lazy(() => retry(() => import('./pages/LoginPage').then((m) =>
 const ReportPage = lazy(() => retry(() => import('./pages/ReportPage').then((m) => ({ default: m.ReportPage }))));
 const SettingsPage = lazy(() => retry(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))));
 const MoveStockPage = lazy(() => retry(() => import('./pages/MoveStockPage').then((m) => ({ default: m.MoveStockPage }))));
-const StocktakePage = lazy(() => retry(() => import('./pages/StocktakePage').then((m) => ({ default: m.StocktakePage }))));
 
 function Routed() {
   const ctx = useCtx();
@@ -69,7 +68,6 @@ function Routed() {
           <Route path="/analysis" element={<AnalysisPage />} />
           <Route path="/consign" element={<ConsignPage />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/stocktake" element={<StocktakePage />} />
           <Route path="/items/move" element={<MoveStockPage />} />
           <Route path="/items/new" element={<ItemEditPage />} />
           <Route path="/items/:itemId" element={<ItemEditPage />} />

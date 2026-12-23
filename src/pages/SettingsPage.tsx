@@ -326,7 +326,7 @@ function DisplaySettings({ owner }: { owner: boolean }) {
           <input type="checkbox" checked={trackHome} onChange={(e) => setTrackHome(e.target.checked)} />
           <span>
             <b>家の在庫を数える</b>
-            <small className="k">オンにすると、品目の画面に保管場所の在庫・棚卸し・在庫を移すが出て、持ち込みのときに家の在庫と比べます。オフ(既定)のときは出しません。記録はどちらでも残ります。</small>
+            <small className="k">オンにすると、品目の一覧に保管場所の在庫と「在庫を移す」が出て、持ち込みのときに家の在庫と比べます。オフ(既定)のときは出しません。記録はどちらでも残ります。</small>
           </span>
         </label>
       )}
