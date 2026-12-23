@@ -75,6 +75,14 @@ export function ReportPage() {
 
         <div className="metrics">
           <div className="metric"><small>売上</small><strong className="num">{yen(r.amount)}</strong></div>
+          {!isConsignor && pt && (
+            <div className="metric">
+              <small>収支{pt.fixed === 0 ? '(経費は未入力)' : ''}</small>
+              <strong className={`num ${pt.current >= 0 ? 'pos' : 'neg-num'}`}>{pt.current >= 0 ? '+' : ''}{yen(pt.current)}</strong>
+            </div>
+          )}
+        </div>
+        <div className={`metrics${isConsignor ? '' : ' three'}`}>
           <div className="metric"><small>販売部数</small><strong className="num">{r.qty}部</strong></div>
           <div className="metric"><small>取引件数</small><strong className="num">{r.txnCount}件</strong></div>
           <div className="metric"><small>客単価</small><strong className="num">{r.perCustomer === null ? '—' : yen(r.perCustomer)}</strong></div>
@@ -379,9 +387,11 @@ function ProfitChart({ pt }: { pt: ProfitTimeline }) {
   const t1 = Math.max(Date.parse(pt.points[pt.points.length - 1].at), t0 + 30 * 60_000);
   const lo = Math.min(...pt.points.map((p) => p.value), 0);
   const hi = Math.max(...pt.points.map((p) => p.value), 0);
-  const pad = Math.max((hi - lo) * 0.1, 500);
-  const yMin = lo - pad;
-  const yMax = hi + pad;
+  // 目盛りは切りのよい数にする(0 は必ず入る)
+  const step = niceMax((hi - lo || 1000) / 4);
+  const yMin = Math.floor(lo / step) * step;
+  const yMax = Math.max(Math.ceil(hi / step) * step, yMin + step);
+  const yTicks = Array.from({ length: Math.round((yMax - yMin) / step) + 1 }, (_, i) => yMin + i * step);
   const iw = W - PAD.l - PAD.r;
   const ih = H - PAD.t - PAD.b;
   const x = (iso: string) => PAD.l + ((Date.parse(iso) - t0) / (t1 - t0)) * iw;
@@ -416,14 +426,14 @@ function ProfitChart({ pt }: { pt: ProfitTimeline }) {
             onPointerDown={(e) => setHover(nearest(e.clientX, e.currentTarget.getBoundingClientRect()))}
             onPointerLeave={() => setHover(null)}
           >
-            {[yMin, 0, yMax].map((v) => (
+            {yTicks.map((v) => (
               <g key={v}>
                 <line className={v === 0 ? 'axis-zero' : 'grid'} x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} />
                 <text className="tick" x={PAD.l - 6} y={y(v) + 3} textAnchor="end">{Math.round(v).toLocaleString('ja-JP')}</text>
               </g>
             ))}
             {hourTicks.map((t) => (
-              <text key={t} className="tick" x={x(new Date(t).toISOString())} y={H - 10} textAnchor="middle">{hhmm(new Date(t).toISOString())}</text>
+              <text key={t} className="tick" x={x(new Date(t).toISOString())} y={H - 10} textAnchor={W - PAD.r - x(new Date(t).toISOString()) < 14 ? 'end' : 'middle'}>{hhmm(new Date(t).toISOString())}</text>
             ))}
             <path d={d} fill="none" stroke="var(--series-1)" strokeWidth="2" strokeLinejoin="round" />
             {pt.blackAt && (

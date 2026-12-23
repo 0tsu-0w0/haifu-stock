@@ -768,3 +768,20 @@ body:has(.scrim) .toast.show { transform: translate(-50%, 0); }
 .save-bar.end { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
 .form-more { display: flex; flex-direction: column; gap: 8px; }
 .form .prep-more > summary { margin: 0; }
+
+/* ホーム: イベントの一覧 */
+.past-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 14px; }
+.past-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.past-name b { display: block; line-height: 1.35; }
+.past-name small { color: var(--ink-2); font-size: 12px; }
+.past-acts { display: flex; gap: 6px; flex: none; }
+.past-sales { text-align: right; flex: none; }
+.past-sales small { display: block; }
+.past-sales b { font-size: 15px; }
+.row-link:has(.past-sales) { gap: 10px; }
+.go-label[aria-hidden] { font-size: 20px; line-height: 1; }
+.hero-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+
+.metrics.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.metrics.three .metric { padding: 8px 10px; }
+.metrics.three strong { font-size: 17px; }
