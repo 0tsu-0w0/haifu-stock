@@ -59,7 +59,7 @@ export function ConsignAnalysisView({ circleId, data }: { circleId: string; data
           <tbody>
             {a.shops.map((s) => (
               <tr key={s.id}>
-                <td>{s.name}<small className="k"> {Math.round(s.feeRate * 1000) / 10}%</small></td>
+                <td>{s.name}<small className="k"> {Math.round(s.feeRate * 10000) / 100}%</small></td>
                 <td className="num">{s.sold}</td>
                 <td className="num">{yen(s.sales)}</td>
                 <td className="num">{yen(s.fee)}</td>

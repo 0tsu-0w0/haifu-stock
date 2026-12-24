@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { freshDb } from '../test/helpers';
-import { copyFloatAndExpenses, saveExpense } from './catalog';
-import { applyEquipment, equipmentStates, nextShareOf, saveEquipment, setEquipmentArchived } from './equipment';
+import { copyFloatAndExpenses, deleteEvent, saveExpense } from './catalog';
+import { applyEquipment, countableShares, equipmentStates, nextShareOf, saveEquipment, setEquipmentArchived } from './equipment';
 import { createCircle, createEvent } from './setup';
 
 async function setup() {
@@ -85,5 +85,17 @@ describe('備品の按分(F-310)', () => {
     await expect(saveEquipment(db, ctx, { name: ' ', cost: 100, uses: 1 })).rejects.toThrow('名前');
     await expect(saveEquipment(db, ctx, { name: 'x', cost: -1, uses: 1 })).rejects.toThrow('金額');
     await expect(saveEquipment(db, ctx, { name: 'x', cost: 100, uses: 0 })).rejects.toThrow('回数');
+  });
+
+  it('削除したイベントで使った分は、まだ使っていないものとして数える', async () => {
+    const { db, ctx, ev1, ev2 } = await setup();
+    const eq = await saveEquipment(db, ctx, { name: 'のぼり', cost: 3000, uses: 1 });
+    await applyEquipment(db, ctx, ev1.id, eq.id);
+    await expect(applyEquipment(db, ctx, ev2.id, eq.id)).rejects.toThrow('経費にし終えています');
+    const storage = (await db.locations.filter((l) => l.kind !== 'event').first())!;
+    await deleteEvent(db, ctx, ev1.id, { storageId: storage.id });
+    expect((await applyEquipment(db, ctx, ev2.id, eq.id)).actual_amount).toBe(3000);
+    const [st] = equipmentStates([eq], await countableShares(db, await db.expenses.toArray()));
+    expect(st).toMatchObject({ used: 1, allocated: 3000, nextShare: 0 });
   });
 });

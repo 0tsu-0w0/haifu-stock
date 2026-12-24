@@ -212,11 +212,11 @@ function NameRow({ label, value, onSave }: { label: string; value: string; onSav
 function OwnerRow({ owner, onSave, onArchive }: {
   owner: Owner; onSave: (name: string, fee: number) => Promise<void>; onArchive: (on: boolean) => Promise<void>;
 }) {
-  const pct = (r: number) => String(Math.round(r * 1000) / 10);
+  const pct = (r: number) => String(Math.round(r * 10000) / 100);
   const [name, setName] = useState(owner.name);
   const [fee, setFee] = useState(pct(owner.default_fee_rate));
   useEffect(() => { setName(owner.name); setFee(pct(owner.default_fee_rate)); }, [owner.name, owner.default_fee_rate]);
-  const changed = name.trim() !== owner.name || Number(fee || 0) / 100 !== owner.default_fee_rate;
+  const changed = name.trim() !== owner.name || Number(fee || 0) !== Number(pct(owner.default_fee_rate));
   return (
     <div className={`owner-row${owner.archived_at ? ' archived' : ''}`}>
       <form className="owner-add" onSubmit={(e) => { e.preventDefault(); void onSave(name, Number(fee || 0) / 100); }}>

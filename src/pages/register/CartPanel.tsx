@@ -20,7 +20,7 @@ export function CartPanel(props: {
   priceOf: (item: Item) => number;
   available: (item: Item) => number;
   addToCart: (item: Item, qty: number) => void;
-  onSoldOut: () => void;
+  onSoldOut: (item: Item) => void;
   showLines: boolean;
   setShowLines: Setter<boolean>;
   cartTotal: number;
@@ -69,7 +69,7 @@ export function CartPanel(props: {
                 <span className="num">{q}</span>
                 <button
                   aria-label={`${item.name}を1部増やす`}
-                  onClick={() => (available(item) > 0 ? addToCart(item, 1) : onSoldOut())}
+                  onClick={() => (available(item) > 0 ? addToCart(item, 1) : onSoldOut(item))}
                 >+</button>
               </span>
               <span className="num">{yen(priceOf(item) * q)}</span>

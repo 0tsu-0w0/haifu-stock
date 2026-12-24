@@ -2,9 +2,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { db } from '../app/db';
 import type { Equipment } from '../db/types';
-import { applyEquipment, equipmentStates, saveEquipment, setEquipmentArchived, type EquipmentState } from '../domain/equipment';
+import { applyEquipment, countableShares, equipmentStates, saveEquipment, setEquipmentArchived, type EquipmentState } from '../domain/equipment';
 import type { Ctx } from '../domain/record';
 import { yen } from '../lib/format';
+import { useOnce } from '../lib/once';
 import { useToast } from './Toast';
 import { byName } from '../lib/names';
 
@@ -16,7 +17,7 @@ function useEquipmentStates(circleId: string) {
       db.equipment.where('circle_id').equals(circleId).toArray(),
       db.expenses.where('equipment_id').above('').toArray(),
     ]);
-    return equipmentStates(equipment.sort((a, b) => byName(a.name, b.name)), expenses);
+    return equipmentStates(equipment.sort((a, b) => byName(a.name, b.name)), await countableShares(db, expenses));
   }, [circleId]);
 }
 
@@ -27,6 +28,7 @@ export function EquipmentCard({ ctx }: { ctx: Ctx }) {
   const toast = useToast();
   const states = useEquipmentStates(ctx.circleId);
   const [form, setForm] = useState({ name: '', cost: '', uses: '5' });
+  const once = useOnce();
   const [showArchived, setShowArchived] = useState(false);
   if (!states) return <div className="card" />;
   const archived = states.filter((s) => s.equipment.archived_at).length;
@@ -57,10 +59,10 @@ export function EquipmentCard({ ctx }: { ctx: Ctx }) {
         className="equip-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void attempt(async () => {
+          void once(() => attempt(async () => {
             await saveEquipment(db, ctx, { name: form.name, cost: Number(form.cost), uses: Number(form.uses) });
             setForm({ name: '', cost: '', uses: form.uses });
-          }, `${form.name.trim()} を登録しました`);
+          }, `${form.name.trim()} を登録しました`));
         }}
       >
         <input aria-label="備品の名前" placeholder="例: ブックスタンド" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />

@@ -43,7 +43,7 @@ describe('次のイベントの持ち込み数の目安(Issue #28)', () => {
     expect(ha.qty).toBe(Math.max(Math.ceil(demandA * 0.6 * 1.2), 20)); // 実績が1回なので強気の減衰率は既定の 0.5 × 1.2
 
     const hb = hints.get(b.id)!;
-    expect(hb.basis).toBe('前回「コミティア」で10部・20部残り');
+    expect(hb.basis).toBe('前回「コミティア」で10部・持ち込み30部');
     expect(hb.qty).toBe(8); // 10 × 0.6 × 1.2 = 7.2 → 8
 
     const hc = hints.get(c.id)!;

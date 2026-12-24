@@ -3,7 +3,7 @@ import { db } from '../app/db';
 import { DEFAULT_FORECAST, loadAnalysis } from '../domain/analysis';
 import { VERDICT_LABEL, bringAccuracy, eventReview } from '../domain/review';
 import type { EventSnapshot } from '../domain/snapshot';
-import { hhmm } from '../lib/format';
+import { eventTime } from '../domain/eventDays';
 
 /** レポートの「目安と実際」(F-807、Issue #37)。終了処理を確定したイベントだけに出す */
 export function BringReview({ data }: { data: EventSnapshot }) {
@@ -24,7 +24,7 @@ export function BringReview({ data }: { data: EventSnapshot }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.itemId}>
-                <td>{r.name}{r.soldOutAt && <small className="k">{hhmm(r.soldOutAt)}に完売</small>}</td>
+                <td>{r.name}{r.soldOutAt && <small className="k">{eventTime(data.event, r.soldOutAt)}に完売</small>}</td>
                 {anySuggested && <td className="num">{r.suggested ?? '—'}</td>}
                 <td className="num">{r.brought}</td>
                 <td className="num">{r.sold}</td>

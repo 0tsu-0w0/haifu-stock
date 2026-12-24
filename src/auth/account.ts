@@ -78,7 +78,13 @@ export async function selectCircle(db: HaifuDB, circleId: string): Promise<void>
  */
 export async function joinWithInvite(db: HaifuDB, backend: AuthBackend, token: string): Promise<string> {
   if (!token) throw new Error('招待のリンクが正しくありません');
-  const userId = (await backend.currentUserId()) ?? (await backend.signInAnonymously()).userId;
+  const signedIn = await backend.currentUserId();
+  // サークル主がログインせずに使っている端末(またはログアウト中)で匿名ログインすると、
+  // その端末の記録が売り子の名義で送られ、サーバーに断られ続ける。招待を使う前に止める
+  if (!signedIn && (await getMeta<string>(db, 'circle_id')) && (await getRole(db)) === 'owner') {
+    throw new Error('この端末は、すでにサークル主の端末として使われています。売り子用には、別の端末かブラウザを使ってください');
+  }
+  const userId = signedIn ?? (await backend.signInAnonymously()).userId;
   const eventId = await backend.redeemInvite(token);
   const circleId = await backend.eventCircle(eventId);
   const local = await getMeta<string>(db, 'circle_id');

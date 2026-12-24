@@ -550,7 +550,7 @@ export async function planFromEvent(db: HaifuDB, fromEventId: string): Promise<P
 export async function copyFloatAndExpenses(
   db: HaifuDB, ctx: Ctx, fromEventId: string, toEventId: string,
 ): Promise<{ float: boolean; expenses: number }> {
-  return db.transaction('rw', ['cash_counts', 'expenses', 'equipment', 'outbox', 'event_closings'], async () => {
+  return db.transaction('rw', ['cash_counts', 'expenses', 'equipment', 'events', 'outbox', 'event_closings'], async () => {
     await assertOpen(db, toEventId);
     const [fromCash, toCash, fromExp, toExp] = await Promise.all([
       db.cash_counts.where('event_id').equals(fromEventId).filter((c) => c.phase === 'float' && c.count > 0).toArray(),

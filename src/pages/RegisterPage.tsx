@@ -17,6 +17,7 @@ import { sellable } from '../domain/cart';
 import { lastActiveTxn } from '../domain/ledger';
 import { correctSale, recordGiveaway, recordSale, voidTransaction } from '../domain/record';
 import { handReservation } from '../domain/reservations';
+import { eventTime } from '../domain/eventDays';
 import { profitTimeline } from '../domain/report';
 import { colorVar } from '../domain/colors';
 import { PAYMENT_LABEL } from '../domain/payment';
@@ -436,7 +437,7 @@ export function RegisterPage() {
         </div>
         {be && be.fixed > 0 && (
           <div className={`be-line${be.current >= 0 ? ' black' : ''}`}>
-            {be.current >= 0 ? `黒字 +${yen(be.current)}${be.blackAt ? `(${hhmm(be.blackAt)}に達成)` : ''}` : `黒字まで あと${yen(-be.current)}`}
+            {be.current >= 0 ? `黒字 +${yen(be.current)}${be.blackAt ? `(${eventTime(event, be.blackAt)}に達成)` : ''}` : `黒字まで あと${yen(-be.current)}`}
           </div>
         )}
         <div className="mode">
@@ -522,7 +523,7 @@ export function RegisterPage() {
       {cart && (instant || cart.size > 0) && (
         <CartPanel
           cart={cart} removeOne={removeOne} itemById={itemById} priceOf={cartPrice} available={available} addToCart={addToCart}
-          onSoldOut={() => toast('完売です。長押しで記録できます')}
+          onSoldOut={(item) => toast(soldOutMsg(item))}
           showLines={showLines} setShowLines={setShowLines}
           cartTotal={cartTotal} payTotal={payTotal} discount={discount}
           discountOpen={discountOpen} setDiscountOpen={setDiscountOpen} payInput={payInput} setPayInput={setPayInput} reason={reason} setReason={setReason}

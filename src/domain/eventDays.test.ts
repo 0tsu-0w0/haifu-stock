@@ -4,7 +4,7 @@ import { DEFAULT_FORECAST, loadAnalysis } from './analysis';
 import { bringHints } from './bring';
 import { addPrintRun, prepareEvent, saveEventInfo, saveItem } from './catalog';
 import { confirmClosing } from './closing';
-import { activeFractionDays, addDays, dayIndexOf, dayWindows, daysOf, lastDayOf } from './eventDays';
+import { activeFractionDays, addDays, dayIndexOf, dayWindows, daysOf, eventTime, lastDayOf } from './eventDays';
 import { recordSale } from './record';
 import { dayBreakdown, eventReport, salesDuration } from './report';
 import { createCircle } from './setup';
@@ -71,5 +71,11 @@ describe('2日・3日開催(Issue #19)', () => {
     expect(one.basis).toContain('2日間');
 
     await expect(saveEventInfo(db, ctx, { id: e.id, name: 'x', heldOn: ev.held_on, days: 9 })).rejects.toThrow('開催日数');
+  });
+
+  it('時刻には、2日以上のイベントのときだけ何日目かを付ける', () => {
+    const at = new Date(2026, 7, 16, 11, 5).toISOString();
+    expect(eventTime({ held_on: '2026-08-15', days: 2 }, at)).toBe('2日目 11:05');
+    expect(eventTime({ held_on: '2026-08-16', days: 1 }, at)).toBe('11:05');
   });
 });

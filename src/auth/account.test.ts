@@ -89,6 +89,11 @@ describe('売り子の招待', () => {
     const b = await createInvite(backend, ctx, 'e1', { origin: 'https://x' });
     const other = freshDb('staff');
     await createCircle(other, '別のサークル');
+    backend.session = null;
+    // ログインしていないサークル主の端末では、匿名ログインも招待の利用もせずに止める
+    await expect(joinWithInvite(other, backend, b.token)).rejects.toThrow('サークル主の端末');
+    expect(backend.session).toBeNull();
+    backend.session = 'owner-uid';
     await expect(joinWithInvite(other, backend, b.token)).rejects.toThrow('別のサークル');
   });
 });

@@ -1,5 +1,5 @@
-import { hhmm } from '../lib/format';
 import { decayRates, newBookPlan, typeScaleBetween, typeScales, type AnalysisData, type ForecastOptions, type Observation } from './analysis';
+import { eventTime } from './eventDays';
 
 export { TYPE_MIN_EVENTS, typeScales } from './analysis';
 
@@ -49,8 +49,8 @@ export function bringHints(
       const steps = obs.length - obs.indexOf(last);
       const expected = (last.demand / Math.max(last.days, 1)) * days * rates.aggressive ** steps * scale;
       const result = last.soldOutAt
-        ? `${hhmm(last.soldOutAt)}に完売${last.corrected ? `(売り切れなければ約${Math.round(last.demand)}部)` : ''}`
-        : `${Math.max(last.brought - last.sold, 0)}部残り`;
+        ? `${eventTime({ held_on: last.heldOn, days: last.days }, last.soldOutAt)}に完売${last.corrected ? `(売り切れなければ約${Math.round(last.demand)}部)` : ''}`
+        : `持ち込み${last.brought}部`;
       // 前回完売したなら、前回の持ち込み数より減らさない
       const floor = last.soldOutAt && scale >= 1 && steps === 1 ? Math.ceil((last.brought / Math.max(last.days, 1)) * days) : 1;
       out.set(item.id, {

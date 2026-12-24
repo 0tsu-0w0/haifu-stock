@@ -1,4 +1,5 @@
 import type { EventBreak, EventRow } from '../db/types';
+import { hhmm } from '../lib/format';
 import { breakOverlapMs } from './breaks';
 
 // 2日・3日開催のイベント(Issue #19)。1つのイベントのまま、開催日から続けて days 日開く。
@@ -8,7 +9,7 @@ export const DAY_MS = 24 * 3600_000;
 export const MAX_DAYS = 5;
 
 type Span = Pick<EventBreak, 'starts_at' | 'ends_at'>;
-type Ev = Pick<EventRow, 'held_on' | 'starts_at' | 'ends_at'> & { days?: number | null };
+type Ev = Pick<EventRow, 'held_on'> & Partial<Pick<EventRow, 'starts_at' | 'ends_at'>> & { days?: number | null };
 
 /** 開催日数(古いデータは1日) */
 export const daysOf = (ev: { days?: number | null }) => Math.min(Math.max(Math.round(ev.days ?? 1), 1), MAX_DAYS);
@@ -37,6 +38,9 @@ export function dayIndexOf(ev: Ev, ms: number): number {
 
 /** 「2日目」のような呼び名 */
 export const dayLabel = (i: number) => `${i + 1}日目`;
+
+/** イベント中の時刻。2日以上のイベントでは、何日目かを付ける(「2日目 11:05」) */
+export const eventTime = (ev: Ev, iso: string) => `${daysOf(ev) > 1 ? `${dayLabel(dayIndexOf(ev, Date.parse(iso)))} ` : ''}${hhmm(iso)}`;
 
 /**
  * 日ごとの開催時間 [開始, 終了](ミリ秒)。開始時刻がなければ、その日の最初の販売から既定の時間。

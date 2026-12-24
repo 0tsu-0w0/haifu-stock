@@ -16,6 +16,7 @@ import {
 import { storageStock } from '../domain/stock';
 import { yen } from '../lib/format';
 import { byName } from '../lib/names';
+import { useOnce } from '../lib/once';
 
 type Mode = 'send' | 'report' | 'return';
 const MODE_LABEL: Record<Mode, string> = { send: '預ける', report: '売れた報告', return: '返ってきた' };
@@ -24,7 +25,7 @@ const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-const pct = (r: number | null | undefined) => `${Math.round((r ?? 0) * 1000) / 10}%`;
+const pct = (r: number | null | undefined) => `${Math.round((r ?? 0) * 10000) / 100}%`;
 
 // 委託に出す(F-601〜603): 書店・ほかのサークルに預けた本の、預けた・売れた・返ってきた・受け取る金額
 export function ConsignPage() {
@@ -34,6 +35,7 @@ export function ConsignPage() {
   const [open, setOpen] = useState<{ shopId: string; mode: Mode } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [newShop, setNewShop] = useState({ name: '', fee: '' });
+  const once = useOnce();
   const data = useLiveQuery(async () => {
     if (!ctx) return null;
     const [items, owners, storages, states, stock] = await Promise.all([
@@ -98,8 +100,8 @@ export function ConsignPage() {
         className="card owner-add"
         onSubmit={(e) => {
           e.preventDefault();
-          void attempt(() => saveConsignee(db, ctx, { name: newShop.name, feeRate: Number(newShop.fee || 0) / 100 }), `「${newShop.name.trim()}」を足しました`)
-            .then((ok) => ok && setNewShop({ name: '', fee: '' }));
+          void once(() => attempt(() => saveConsignee(db, ctx, { name: newShop.name, feeRate: Number(newShop.fee || 0) / 100 }), `「${newShop.name.trim()}」を足しました`)
+            .then((ok) => ok && setNewShop({ name: '', fee: '' })));
         }}
       >
         <input aria-label="委託先の名前" placeholder="例: とある書店、サークルC" value={newShop.name} onChange={(e) => setNewShop({ ...newShop, name: e.target.value })} />
@@ -250,7 +252,7 @@ function ShopCard(props: {
 
 function ShopEdit({ loc, onSave }: { loc: Location; onSave: (name: string, fee: number) => void }) {
   const [name, setName] = useState(loc.name);
-  const [fee, setFee] = useState(String(Math.round((loc.fee_rate ?? 0) * 1000) / 10));
+  const [fee, setFee] = useState(String(Math.round((loc.fee_rate ?? 0) * 10000) / 100));
   return (
     <form className="owner-add" onSubmit={(e) => { e.preventDefault(); onSave(name, Number(fee || 0) / 100); }}>
       <input aria-label="委託先の名前" value={name} onChange={(e) => setName(e.target.value)} />
@@ -336,7 +338,6 @@ function MoveForm(props: {
   const count = lines.reduce((a, l) => a + l.qty, 0);
   const sales = lines.reduce((a, l) => a + l.qty * l.unitPrice, 0);
   const autoFee = defaultFee(sales, s.location.fee_rate);
-  const cap = (id: string, v: number) => (mode === 'send' ? v : Math.min(v, leftOf(id)));
 
   /** CSV の1行を品目に足す。預けている部数より多い分は入れない */
   function addSale(itemId: string, sale: { qty: number; unitPrice: number | null }): number {
@@ -404,7 +405,7 @@ function MoveForm(props: {
                   : ` 預け中 ${leftOf(i.id)}部`}
               </small>
             </span>
-            <NumberField id={`cs-${mode}-${i.id}`} label={`${i.name}の部数`} value={qty.get(i.id) ?? 0} onCommit={(v) => setQty((m) => new Map(m).set(i.id, cap(i.id, v)))} />
+            <NumberField id={`cs-${mode}-${i.id}`} label={`${i.name}の部数`} value={qty.get(i.id) ?? 0} max={mode === 'send' ? undefined : leftOf(i.id)} onCommit={(v) => setQty((m) => new Map(m).set(i.id, v))} />
           </div>
           {mode === 'report' && (qty.get(i.id) ?? 0) > 0 && (
             <div className="rowx">

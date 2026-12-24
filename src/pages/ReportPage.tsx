@@ -9,11 +9,12 @@ import { useDeviceNames } from '../app/useDeviceNames';
 import { useToast } from '../components/Toast';
 import { deviceLabel, saveDeviceName } from '../domain/devices';
 import {
-  boughtTogether, dayBreakdown, deviceBreakdown, paymentBreakdown, eventReport, ownerBreakdown, profitTimeline, salesDuration, scopeSnapshot, SLOT_MIN, type ProfitTimeline, type ReportScope, type ReportSlot,
+  boughtTogether, dayBreakdown, deviceBreakdown, paymentBreakdown, eventReport, ownerBreakdown, profitTimeline, salesDuration, scopeKey, scopeSnapshot, SLOT_MIN, type ProfitTimeline, type ReportScope, type ReportSlot,
 } from '../domain/report';
-import { DAY_MS, dayIndexOf, dayLabel, daysOf, lastDayOf } from '../domain/eventDays';
+import { DAY_MS, dayIndexOf, dayLabel, daysOf, eventTime, lastDayOf } from '../domain/eventDays';
 import { eventItemsCsv, eventMoneyCsv, fileSafe, movementsCsv, salesCsv } from '../domain/backup';
 import { downloadText, fileStamp } from '../lib/download';
+import type { EventRow } from '../db/types';
 import { hhmm, yen } from '../lib/format';
 import { useEventData } from './useEventData';
 import { BringReview } from '../components/BringReview';
@@ -64,7 +65,7 @@ export function ReportPage() {
             <div className="chips" role="radiogroup" aria-label="集計の範囲">
               {([["all", "全体"], ["self", "自分の分"], ...consignors.map((o) => [o.id, o.name])] as [string, string][]).map(([k, label]) => (
                 <button
-                  key={k} className="chip" role="radio" aria-checked={raw === k} aria-pressed={raw === k}
+                  key={k} className="chip" role="radio" aria-checked={scopeKey(scope) === k} aria-pressed={scopeKey(scope) === k}
                   onClick={() => setParams(k === "all" ? {} : { scope: k }, { replace: true })}
                 >{label}</button>
               ))}
@@ -172,7 +173,7 @@ export function ReportPage() {
             <Link className="btn center" to={`/events/${eventId}/prepare?tab=expenses`}>経費を入れる</Link>
           </div>
         ) : pt && pt.points.length > 1 ? (
-          <ProfitChart pt={pt} />
+          <ProfitChart pt={pt} event={data.event} />
         ) : (
           <div className="card"><p className="note">まだ販売の記録がありません。</p></div>
         )}
@@ -196,7 +197,7 @@ export function ReportPage() {
                   <td className="num">{x.isSet ? '—' : x.given}</td>
                   <td className="num">{x.remaining ?? '—'}</td>
                   <td className="num">{pct(x.sellThrough)}</td>
-                  <td className="num">{x.soldOutAt ? hhmm(x.soldOutAt) : ''}</td>
+                  <td className="num">{x.soldOutAt ? eventTime(data.event, x.soldOutAt) : ''}</td>
                 </tr>
               ))}
             </tbody>
@@ -250,7 +251,7 @@ export function ReportPage() {
                       <td className="num">{yen(d.amount)}</td>
                       <td className="num">{d.giveaways}</td>
                       <td className="num">{d.voids}</td>
-                      <td className="num">{d.lastAt ? hhmm(d.lastAt) : ''}</td>
+                      <td className="num">{d.lastAt ? eventTime(data.event, d.lastAt) : ''}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -382,7 +383,7 @@ function SlotChart({ slots, soldOuts }: { slots: ReportSlot[]; soldOuts: { name:
 }
 
 /** 当日の時刻ごとの収支(F-1104)。経費のぶんマイナスから始まり、0 を超えたところが黒字になった時刻 */
-function ProfitChart({ pt }: { pt: ProfitTimeline }) {
+function ProfitChart({ pt, event }: { pt: ProfitTimeline; event: EventRow }) {
   const [hover, setHover] = useState<number | null>(null);
   const t0 = Date.parse(pt.points[0].at);
   const t1 = Math.max(Date.parse(pt.points[pt.points.length - 1].at), t0 + 30 * 60_000);
@@ -399,8 +400,20 @@ function ProfitChart({ pt }: { pt: ProfitTimeline }) {
   const y = (v: number) => PAD.t + ih - ((v - yMin) / (yMax - yMin)) * ih;
   // 販売のたびに階段状に増える
   const d = pt.points.map((p, i) => (i === 0 ? `M${x(p.at)},${y(p.value)}` : `H${x(p.at)} V${y(p.value)}`)).join(' ');
-  const hourTicks: number[] = [];
-  for (let h = Math.ceil(t0 / 3600_000) * 3600_000; h <= t1; h += 3600_000) hourTicks.push(h);
+  // 横軸の文字。1日だけなら時刻(重ならない間隔にする)、2日以上なら、その日の最初の販売のところに「2日目」と出す
+  const xTicks: { at: string; label: string }[] = [];
+  if (daysOf(event) > 1) {
+    pt.points.forEach((p) => {
+      const label = dayLabel(dayIndexOf(event, Date.parse(p.at)));
+      if (!xTicks.some((t) => t.label === label)) xTicks.push({ at: p.at, label });
+    });
+  } else {
+    const every = Math.max(1, Math.ceil((t1 - t0) / 3600_000 / 7)) * 3600_000;
+    for (let h = Math.ceil(t0 / 3600_000) * 3600_000; h <= t1; h += every) {
+      const at = new Date(h).toISOString();
+      xTicks.push({ at, label: hhmm(at) });
+    }
+  }
   const h = hover !== null ? pt.points[hover] : null;
   const nearest = (clientX: number, rect: DOMRect) => {
     const sx = ((clientX - rect.left) / rect.width) * W;
@@ -415,7 +428,7 @@ function ProfitChart({ pt }: { pt: ProfitTimeline }) {
         <div className="metric"><small>経費</small><strong className="num">{yen(pt.fixed)}</strong></div>
         <div className="metric">
           <small>{pt.blackAt ? '黒字になった時刻' : '黒字まで'}</small>
-          <strong className={`num ${pt.blackAt ? 'pos' : ''}`}>{pt.blackAt ? hhmm(pt.blackAt) : `あと${yen(-pt.current)}`}</strong>
+          <strong className={`num ${pt.blackAt ? 'pos' : ''}`}>{pt.blackAt ? eventTime(event, pt.blackAt) : `あと${yen(-pt.current)}`}</strong>
         </div>
       </div>
       <figure className="chart">
@@ -433,8 +446,8 @@ function ProfitChart({ pt }: { pt: ProfitTimeline }) {
                 <text className="tick" x={PAD.l - 6} y={y(v) + 3} textAnchor="end">{Math.round(v).toLocaleString('ja-JP')}</text>
               </g>
             ))}
-            {hourTicks.map((t) => (
-              <text key={t} className="tick" x={x(new Date(t).toISOString())} y={H - 10} textAnchor={W - PAD.r - x(new Date(t).toISOString()) < 14 ? 'end' : 'middle'}>{hhmm(new Date(t).toISOString())}</text>
+            {xTicks.map((t) => (
+              <text key={t.at} className="tick" x={x(t.at)} y={H - 10} textAnchor={W - PAD.r - x(t.at) < 14 ? 'end' : 'middle'}>{t.label}</text>
             ))}
             <path d={d} fill="none" stroke="var(--series-1)" strokeWidth="2" strokeLinejoin="round" />
             {pt.blackAt && (
@@ -447,13 +460,13 @@ function ProfitChart({ pt }: { pt: ProfitTimeline }) {
           </svg>
           {h && (
             <div className="chart-tip" style={{ left: `${(x(h.at) / W) * 100}%` }}>
-              <div><span>{hhmm(h.at)}</span></div>
+              <div><span>{eventTime(event, h.at)}</span></div>
               <div><span>収支</span><b className="num">{h.value >= 0 ? '+' : ''}{yen(h.value)}</b></div>
             </div>
           )}
         </div>
         <p className="note sold-outs">
-          {pt.blackAt ? `点線が黒字になった時刻(${hhmm(pt.blackAt)})です。` : 'まだ経費を取り戻していません。'}
+          {pt.blackAt ? `点線が黒字になった時刻(${eventTime(event, pt.blackAt)})です。` : 'まだ経費を取り戻していません。'}
           収支 = 自分の分の売上 − 原価 + 受託手数料 − 経費。原価は刷り記録の1部あたりの印刷費です。
         </p>
       </figure>

@@ -17,7 +17,8 @@ import {
 } from '../domain/analysis';
 import { currentMoney } from '../domain/closing';
 import { loadEventSnapshot } from '../domain/snapshot';
-import { hhmm, yen } from '../lib/format';
+import { eventTime } from '../domain/eventDays';
+import { yen } from '../lib/format';
 import { eventHasConsignment } from '../domain/consign';
 
 type Tab = 'forecast' | 'item' | 'trend' | 'event' | 'compare' | 'consign' | 'year';
@@ -214,7 +215,7 @@ function ReprintCard({ plan, opts }: { plan: ReprintPlan; opts: ForecastOptions 
                 <td>{o.eventName}<br /><small className="k">{o.heldOn}</small></td>
                 <td className="num">{o.brought}</td>
                 <td className="num">{o.sold}</td>
-                <td className="num">{o.soldOutAt ? hhmm(o.soldOutAt) : '—'}</td>
+                <td className="num">{o.soldOutAt ? eventTime({ held_on: o.heldOn, days: o.days }, o.soldOutAt) : '—'}</td>
                 <td className="num">{o.demand}{o.corrected ? '*' : ''}</td>
               </tr>
             ))}

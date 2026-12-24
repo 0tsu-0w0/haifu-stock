@@ -97,8 +97,8 @@ export function MoveStockPage() {
                   <small className="k"> {from?.name} {have}部・{to?.name} {there}部</small>
                 </span>
                 <NumberField
-                  id={`mv-${item.id}`} label={`${item.name}の移す部数`} value={qty.get(item.id) ?? 0}
-                  onCommit={(v) => setQty((m) => new Map(m).set(item.id, Math.min(v, have)))}
+                  id={`mv-${item.id}`} label={`${item.name}の移す部数`} value={qty.get(item.id) ?? 0} max={have}
+                  onCommit={(v) => setQty((m) => new Map(m).set(item.id, v))}
                 />
               </div>
             </div>
