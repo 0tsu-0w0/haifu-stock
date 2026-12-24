@@ -617,7 +617,7 @@ export function RegisterPage() {
             if (cart) return addToCart(sheetItem, qty);
             void undoable(
               recordSale(db, ctx, { eventId, lines: [{ itemId: sheetItem.id, qty }], zeroStockOverride: zero }),
-              `${sheetItem.name}${qty > 1 ? ` ×${qty}` : ''} を記録${zero ? '(残数0)' : ''}`,
+              `${sheetItem.name}${qty > 1 ? ` ×${qty}` : ''} を記録${zero ? '(残数より多い記録)' : ''}`,
             );
           }}
           onGive={(qty, kind) =>

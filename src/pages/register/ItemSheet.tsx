@@ -97,6 +97,9 @@ export function ItemSheet(props: {
           </span>
         </div>
         {qty >= MANY_QTY && <p className="warnnote">{qty}部です。数を確かめてから記録してください。</p>}
+        {!soldOut && qty > remaining && !(choice === 'discount' && cartBusy) && (
+          <p className="warnnote">売れる残り({remaining}部)より多い数です。このまま記録すると、残数が合わなくなります。</p>
+        )}
         <button
           className="go"
           disabled={!!discountError}
@@ -104,7 +107,7 @@ export function ItemSheet(props: {
             if (discountError) return;
             props.onClose();
             if (choice === 'discount') props.onDiscount(qty, pay!, reason, method);
-            else if (isSale) props.onSale(qty, choice === 'zero');
+            else if (isSale) props.onSale(qty, choice === 'zero' || qty > remaining);
             else props.onGive(qty, choice as GiveawayKind);
           }}
         >

@@ -156,11 +156,12 @@ export function HomePage() {
         <ul className="list">
           {upcoming.map((ev) => (
             <li key={ev.id} className="card past-row">
-              <span className="past-name"><b>{ev.name}</b><small>{ev.held_on}・{daysBetween(today, ev.held_on)}日後{ev.space_no ? `・${ev.space_no}` : ''}</small></span>
-              <span className="past-acts">
+              <span className="past-name"><b>{ev.name}</b><small>{ev.held_on}・{ev.held_on <= today ? '開催中' : daysBetween(today, ev.held_on) === 1 ? '明日' : `${daysBetween(today, ev.held_on)}日後`}{ev.space_no ? `・${ev.space_no}` : ''}</small></span>
+              {closedSales?.has(ev.id) ? <span className="past-acts"><Link className="sbtn" to={`/events/${ev.id}/report`}>レポート</Link></span> : <span className="past-acts">
                 {owner && configured && <Link className="sbtn" to={`/events/${ev.id}/invite`}>招待</Link>}
-                {owner ? <Link className="sbtn acc" to={`/events/${ev.id}/prepare`}>準備</Link> : <Link className="sbtn acc" to={`/events/${ev.id}/register`}>レジを開く</Link>}
-              </span>
+                {owner && <Link className={ev.held_on <= today ? 'sbtn' : 'sbtn acc'} to={`/events/${ev.id}/prepare`}>準備</Link>}
+                {(!owner || ev.held_on <= today) && <Link className="sbtn acc" to={`/events/${ev.id}/register`}>レジを開く</Link>}
+              </span>}
             </li>
           ))}
         </ul>
@@ -195,7 +196,15 @@ export function HomePage() {
               {deleted.map((ev) => (
                 <div className="rowx" key={ev.id}>
                   <span><span className="k">{ev.held_on}</span> {ev.name}</span>
-                  <button className="sbtn" onClick={async () => { await restoreEvent(db, ev.id); toast(`${ev.name} を元に戻しました`); }}>元に戻す</button>
+                  <button className="sbtn" onClick={async () => {
+                    if (!ctx) return;
+                    try {
+                      const r = await restoreEvent(db, ctx, ev.id);
+                      toast(`${ev.name} を元に戻しました${r.returned ? `(在庫${r.returned}部もイベントに戻しました)` : ''}`);
+                    } catch (e) {
+                      toast(e instanceof Error ? e.message : String(e));
+                    }
+                  }}>元に戻す</button>
                 </div>
               ))}
               <p className="note">削除したイベントは、一覧と分析に出なくなります。記録は残っているので、元に戻せます。</p>

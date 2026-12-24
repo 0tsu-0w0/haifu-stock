@@ -29,6 +29,9 @@ export function validMovements(movements: Movement[], active: Set<string>): Move
 export const NOTE_BRING_CANCEL = '持ち込みの取りやめ';
 export const NOTE_CONSIGN_FIX = '預かり数の訂正';
 export const NOTE_REOPEN = '終了処理のやり直し';
+export const NOTE_DELETE_OWN = '削除したイベントから戻す';
+export const NOTE_DELETE_CONSIGN = '削除したイベントから持ち主に返す';
+export const NOTE_RESTORE = 'イベントを元に戻す';
 
 export interface ItemAtEvent {
   /** 持ち込んだ数。準備で減らした分は引き、終了処理のやり直しで戻った分は足さない */
@@ -63,9 +66,9 @@ export function eventItemSummary(args: {
 
   for (const m of moves) {
     const s = out.get(m.item_id) ?? empty();
-    const undo = m.note?.startsWith(NOTE_REOPEN) ?? false;
+    const undo = m.note === NOTE_RESTORE || (m.note?.startsWith(NOTE_REOPEN) ?? false);
     if (m.to_location_id === loc) {
-      // 終了処理のやり直しで戻ってきた分は、新しく持ち込んだのではなく、持ち帰りの取り消し
+      // 終了処理のやり直しや、削除したイベントを元に戻したときに戻ってきた分は、新しく持ち込んだのではなく、持ち帰りの取り消し
       if (undo) s.takenBack -= m.qty;
       else s.brought += m.qty;
     }

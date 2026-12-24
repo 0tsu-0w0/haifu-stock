@@ -33,7 +33,7 @@ export function ReservationsCard(props: { ctx: Ctx; eventId: string; items: Item
   const name = (id: string) => items.find((i) => i.id === id)?.name ?? '不明な品目';
   const itemId = form.itemId || items[0]?.id || '';
   const heldOf = (id: string) => held.filter((r) => r.item_id === id).reduce((a, r) => a + r.qty, 0);
-  const over = itemId ? heldOf(itemId) + Number(form.qty || 0) > remaining(itemId) && remaining(itemId) > 0 : false;
+  const over = itemId ? heldOf(itemId) + Number(form.qty || 0) > remaining(itemId) : false;
 
   return (
     <div className="card">
@@ -79,7 +79,7 @@ export function ReservationsCard(props: { ctx: Ctx; eventId: string; items: Item
             <input aria-label="部数" inputMode="numeric" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value.replace(/\D/g, '') })} />
             <button className="sbtn" disabled={!form.name.trim() || !Number(form.qty)}>追加</button>
           </div>
-          {over && <p className="warnnote">取り置きが、持ち込む部数({remaining(itemId)}部)を超えます。</p>}
+          {over && <p className="warnnote">{remaining(itemId) > 0 ? `取り置きが、持ち込む部数(${remaining(itemId)}部)を超えます。` : 'この品目は、まだ持ち込みの数が入っていません。「品目」で数を入れてください。'}</p>}
         </form>
       )}
       <p className="note">取り置きの分は、レジで売れる残り部数から除きます(在庫の数は変わりません)。当日はレジの「取り置き」から、渡したことを記録します。</p>

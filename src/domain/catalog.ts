@@ -5,7 +5,7 @@ import { assertOpen } from './closing';
 import { applyEquipmentIfPossible } from './equipment';
 import { MAX_DAYS, addDays, daysOf } from './eventDays';
 import { isItemColor } from './colors';
-import { NOTE_BRING_CANCEL, NOTE_CONSIGN_FIX, eventItemSummary } from './ledger';
+import { NOTE_BRING_CANCEL, NOTE_CONSIGN_FIX, NOTE_DELETE_CONSIGN, NOTE_DELETE_OWN, NOTE_RESTORE, eventItemSummary } from './ledger';
 import { moveStock, type Ctx } from './record';
 import { locationStock } from './stock';
 import { createEvent } from './setup';
@@ -424,8 +424,8 @@ export async function deleteEvent(db: HaifuDB, ctx: Ctx, eventId: string, opts: 
         if (left <= 0) continue;
         const own = owners.get(item.owner_id)?.is_self ?? true;
         await moveStock(db, ctx, own
-          ? { itemId: item.id, qty: left, from: loc.id, to: opts.storageId, reason: 'transfer', note: '削除したイベントから戻す' }
-          : { itemId: item.id, qty: left, from: loc.id, to: null, reason: 'return_to_owner', note: '削除したイベントから持ち主に返す' });
+          ? { itemId: item.id, qty: left, from: loc.id, to: opts.storageId, reason: 'transfer', note: NOTE_DELETE_OWN }
+          : { itemId: item.id, qty: left, from: loc.id, to: null, reason: 'return_to_owner', note: NOTE_DELETE_CONSIGN });
         returned += left;
       }
     }
@@ -434,11 +434,33 @@ export async function deleteEvent(db: HaifuDB, ctx: Ctx, eventId: string, opts: 
   });
 }
 
-export async function restoreEvent(db: HaifuDB, eventId: string): Promise<void> {
-  await db.transaction('rw', ['events', 'outbox'], async () => {
+/** 削除の記録と、そのときに戻した在庫の記録を結び付ける幅(同じ処理の中で続けて書いている) */
+const DELETE_WINDOW_MS = 60_000;
+
+/** 削除したイベントを元に戻す。削除のときに保管場所や持ち主へ戻した在庫も、イベントに戻す */
+export async function restoreEvent(db: HaifuDB, ctx: Ctx, eventId: string): Promise<{ returned: number }> {
+  return db.transaction('rw', ['events', 'event_closings', 'locations', 'stock_movements', 'outbox'], async () => {
     const ev = await db.events.get(eventId);
     if (!ev) throw new Error('イベントが見つかりません');
+    if (!ev.deleted_at) return { returned: 0 };
+    let returned = 0;
+    const closed = (await db.event_closings.where('event_id').equals(eventId).filter((c) => !c.reopened_at).count()) > 0;
+    if (!closed) {
+      // 前にも削除して戻したことがあるかもしれないので、今回の削除で動かした分だけを戻す
+      const at = Date.parse(ev.deleted_at);
+      const moves = await db.stock_movements.where('event_id').equals(eventId)
+        .filter((m) => (m.note === NOTE_DELETE_OWN || m.note === NOTE_DELETE_CONSIGN) && Math.abs(Date.parse(m.recorded_at) - at) < DELETE_WINDOW_MS)
+        .toArray();
+      for (const m of moves) {
+        await moveStock(db, ctx, {
+          itemId: m.item_id, qty: m.qty, from: m.to_location_id, to: m.from_location_id, note: NOTE_RESTORE,
+          reason: m.note === NOTE_DELETE_CONSIGN ? 'consign_in' : 'transfer',
+        });
+        returned += m.qty;
+      }
+    }
     await putAndQueue(db, 'events', { ...ev, deleted_at: null, client_updated_at: stamp() });
+    return { returned };
   });
 }
 
@@ -643,23 +665,25 @@ export async function setStorageArchived(db: HaifuDB, ctx: Ctx, locationId: stri
 export async function transferBetweenStorages(
   db: HaifuDB, ctx: Ctx, input: { from: string; to: string; lines: { itemId: string; qty: number }[] },
 ): Promise<{ moved: number }> {
-  if (input.from === input.to) throw new Error('移す前と後の保管場所が同じです');
-  const [from, to] = await Promise.all([db.locations.get(input.from), db.locations.get(input.to)]);
-  if (from?.kind !== 'storage' || to?.kind !== 'storage') throw new Error('保管場所が見つかりません');
-  const stock = await locationStock(db, [from.id]);
-  const lines = input.lines.filter((l) => l.qty > 0);
-  for (const l of lines) {
-    if (!Number.isInteger(l.qty)) throw new Error('部数は整数で入れてください');
-    const have = stock.get(`${l.itemId}|${from.id}`) ?? 0;
-    if (l.qty > have) {
-      const name = (await db.items.get(l.itemId))?.name ?? '品目';
-      throw new Error(`${name}は「${from.name}」に${have}部しかありません`);
+  return db.transaction('rw', ['locations', 'items', 'stock_movements', 'transactions', 'outbox'], async () => {
+    if (input.from === input.to) throw new Error('移す前と後の保管場所が同じです');
+    const [from, to] = await Promise.all([db.locations.get(input.from), db.locations.get(input.to)]);
+    if (from?.kind !== 'storage' || to?.kind !== 'storage') throw new Error('保管場所が見つかりません');
+    const stock = await locationStock(db, [from.id]);
+    const lines = input.lines.filter((l) => l.qty > 0);
+    for (const l of lines) {
+      if (!Number.isInteger(l.qty)) throw new Error('部数は整数で入れてください');
+      const have = stock.get(`${l.itemId}|${from.id}`) ?? 0;
+      if (l.qty > have) {
+        const name = (await db.items.get(l.itemId))?.name ?? '品目';
+        throw new Error(`${name}は「${from.name}」に${have}部しかありません`);
+      }
     }
-  }
-  for (const l of lines) {
-    await moveStock(db, ctx, { itemId: l.itemId, qty: l.qty, from: from.id, to: to.id, reason: 'transfer', note: `${from.name}から${to.name}へ` });
-  }
-  return { moved: lines.length };
+    for (const l of lines) {
+      await moveStock(db, ctx, { itemId: l.itemId, qty: l.qty, from: from.id, to: to.id, reason: 'transfer', note: `${from.name}から${to.name}へ` });
+    }
+    return { moved: lines.length };
+  });
 }
 
 /** 受託元(持ち主)をしまう・戻す。自分はしまえない */
@@ -697,22 +721,24 @@ export async function recordStocktake(
   db: HaifuDB, ctx: Ctx,
   input: { locationId: string; lines: { itemId: string; counted: number; reason: StocktakeReason }[] },
 ): Promise<{ adjusted: number }> {
-  const loc = await db.locations.get(input.locationId);
-  if (!loc || loc.kind !== 'storage') throw new Error('保管場所が見つかりません');
-  const stock = await locationStock(db, [loc.id]);
-  let adjusted = 0;
-  for (const l of input.lines) {
-    if (!Number.isInteger(l.counted) || l.counted < 0) throw new Error('数は0以上の整数で入れてください');
-    const diff = l.counted - (stock.get(`${l.itemId}|${loc.id}`) ?? 0);
-    if (diff === 0) continue;
-    await moveStock(db, ctx, {
-      itemId: l.itemId, qty: Math.abs(diff), reason: 'adjust',
-      from: diff < 0 ? loc.id : null, to: diff > 0 ? loc.id : null,
-      note: `棚卸し: ${STOCKTAKE_REASON[l.reason]}`,
-    });
-    adjusted++;
-  }
-  return { adjusted };
+  return db.transaction('rw', ['locations', 'items', 'stock_movements', 'transactions', 'outbox'], async () => {
+    const loc = await db.locations.get(input.locationId);
+    if (!loc || loc.kind !== 'storage') throw new Error('保管場所が見つかりません');
+    const stock = await locationStock(db, [loc.id]);
+    let adjusted = 0;
+    for (const l of input.lines) {
+      if (!Number.isInteger(l.counted) || l.counted < 0) throw new Error('数は0以上の整数で入れてください');
+      const diff = l.counted - (stock.get(`${l.itemId}|${loc.id}`) ?? 0);
+      if (diff === 0) continue;
+      await moveStock(db, ctx, {
+        itemId: l.itemId, qty: Math.abs(diff), reason: 'adjust',
+        from: diff < 0 ? loc.id : null, to: diff > 0 ? loc.id : null,
+        note: `棚卸し: ${STOCKTAKE_REASON[l.reason]}`,
+      });
+      adjusted++;
+    }
+    return { adjusted };
+  });
 }
 
 /**

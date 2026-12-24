@@ -37,14 +37,16 @@ export function ConsignPage() {
   const data = useLiveQuery(async () => {
     if (!ctx) return null;
     const [items, owners, storages, states, stock] = await Promise.all([
-      db.items.where('circle_id').equals(ctx.circleId).filter((i) => !i.deleted_at && i.kind !== 'set').toArray(),
+      db.items.where('circle_id').equals(ctx.circleId).filter((i) => i.kind !== 'set').toArray(),
       db.owners.where('circle_id').equals(ctx.circleId).toArray(),
       db.locations.where('circle_id').equals(ctx.circleId).filter((l) => l.kind === 'storage' && !l.archived_at).toArray(),
       consigneeState(db, ctx.circleId),
       storageStock(db, ctx.circleId),
     ]);
     const self = new Set(owners.filter((o) => o.is_self).map((o) => o.id));
-    return { items: items.filter((i) => self.has(i.owner_id)).sort((a, b) => byName(a.name, b.name)), storages, states, stock };
+    // 削除した品目や持ち主を変えた品目も、委託先に記録があれば出す(残りの返却や報告を入れられるように)
+    const used = new Set([...states.values()].flatMap((s) => [...s.items.keys()]));
+    return { items: items.filter((i) => (self.has(i.owner_id) && !i.deleted_at) || used.has(i.id)).sort((a, b) => byName(a.name, b.name)), storages, states, stock };
   }, [ctx?.circleId]);
 
   if (!ctx || !data) return <main className="page" />;
@@ -323,7 +325,7 @@ function MoveForm(props: {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const leftOf = (id: string) => (s.items.get(id)?.left ?? 0) + (own.get(id) ?? 0);
-  const list = mode === 'send' ? items.filter((i) => !i.archived_at || leftOf(i.id) > 0) : items.filter((i) => leftOf(i.id) > 0);
+  const list = mode === 'send' ? items.filter((i) => !i.deleted_at && (!i.archived_at || leftOf(i.id) > 0)) : items.filter((i) => leftOf(i.id) > 0);
   // 売値の既定: この委託先で前に売った値段(書店ごとに売値が違うことがある)。なければ品目の価格
   const basePrice = (i: Item) => lastConsignPrice(s, i.id) ?? i.price;
   const priceOf = (i: Item) => {

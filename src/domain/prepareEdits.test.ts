@@ -69,7 +69,7 @@ it('削除したイベントの販売は、累計の販売に入れない。元�
   await recordSale(db, ctx, { eventId: ev.id, lines: [{ itemId: a.id, qty: 3 }] });
   await deleteEvent(db, ctx, ev.id, { storageId: home.id });
   expect((await loadAnalysis(db, ctx.circleId)).soldTotals.get(a.id)).toBeUndefined();
-  await restoreEvent(db, ev.id);
+  await restoreEvent(db, ctx, ev.id);
   expect((await loadAnalysis(db, ctx.circleId)).soldTotals.get(a.id)?.qty).toBe(3);
 });
 

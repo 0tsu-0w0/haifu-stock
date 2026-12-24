@@ -14,6 +14,9 @@ import { byName } from '../lib/names';
 
 const stamp = () => new Date().toISOString();
 
+/** 残りを確かめてから書くまでを1つのトランザクションにする(途中で失敗したら、何も残さない) */
+const TABLES = ['locations', 'items', 'stock_movements', 'consignment_reports', 'outbox'] as const;
+
 const isConsignee = (l: Location | undefined): l is Location => l?.kind === 'consignee';
 
 /** 委託先を足す・直す */
@@ -154,37 +157,41 @@ export async function consigneeState(db: HaifuDB, circleId: string): Promise<Map
 export async function sendToConsignee(
   db: HaifuDB, ctx: Ctx, input: { to: string; from: string; lines: { itemId: string; qty: number }[] },
 ): Promise<{ moved: number }> {
-  const [to, from] = await Promise.all([db.locations.get(input.to), db.locations.get(input.from)]);
-  if (!isConsignee(to)) throw new Error('委託先が見つかりません');
-  if (from?.kind !== 'storage') throw new Error('保管場所が見つかりません');
-  const lines = input.lines.filter((l) => l.qty > 0);
-  if (lines.length === 0) throw new Error('預ける部数を入れてください');
-  for (const l of lines) if (!Number.isInteger(l.qty)) throw new Error('部数は整数で入れてください');
-  for (const l of lines) {
-    await moveStock(db, ctx, { itemId: l.itemId, qty: l.qty, from: from.id, to: to.id, reason: 'transfer', note: `委託: ${to.name}に預ける` });
-  }
-  return { moved: lines.length };
+  return db.transaction('rw', TABLES, async () => {
+    const [to, from] = await Promise.all([db.locations.get(input.to), db.locations.get(input.from)]);
+    if (!isConsignee(to)) throw new Error('委託先が見つかりません');
+    if (from?.kind !== 'storage') throw new Error('保管場所が見つかりません');
+    const lines = input.lines.filter((l) => l.qty > 0);
+    if (lines.length === 0) throw new Error('預ける部数を入れてください');
+    for (const l of lines) if (!Number.isInteger(l.qty)) throw new Error('部数は整数で入れてください');
+    for (const l of lines) {
+      await moveStock(db, ctx, { itemId: l.itemId, qty: l.qty, from: from.id, to: to.id, reason: 'transfer', note: `委託: ${to.name}に預ける` });
+    }
+    return { moved: lines.length };
+  });
 }
 
 /** 委託先から返してもらう。残っている部数より多くは返せない */
 export async function returnFromConsignee(
   db: HaifuDB, ctx: Ctx, input: { from: string; to: string; lines: { itemId: string; qty: number }[] },
 ): Promise<{ moved: number }> {
-  const [from, to] = await Promise.all([db.locations.get(input.from), db.locations.get(input.to)]);
-  if (!isConsignee(from)) throw new Error('委託先が見つかりません');
-  if (to?.kind !== 'storage') throw new Error('保管場所が見つかりません');
-  const state = (await consigneeState(db, from.circle_id)).get(from.id);
-  const lines = input.lines.filter((l) => l.qty > 0);
-  if (lines.length === 0) throw new Error('返ってきた部数を入れてください');
-  for (const l of lines) {
-    if (!Number.isInteger(l.qty)) throw new Error('部数は整数で入れてください');
-    const left = state?.items.get(l.itemId)?.left ?? 0;
-    if (l.qty > left) throw new Error(`${(await db.items.get(l.itemId))?.name ?? '品目'}は「${from.name}」に${left}部しか残っていません`);
-  }
-  for (const l of lines) {
-    await moveStock(db, ctx, { itemId: l.itemId, qty: l.qty, from: from.id, to: to.id, reason: 'transfer', note: `委託: ${from.name}から返ってきた` });
-  }
-  return { moved: lines.length };
+  return db.transaction('rw', TABLES, async () => {
+    const [from, to] = await Promise.all([db.locations.get(input.from), db.locations.get(input.to)]);
+    if (!isConsignee(from)) throw new Error('委託先が見つかりません');
+    if (to?.kind !== 'storage') throw new Error('保管場所が見つかりません');
+    const state = (await consigneeState(db, from.circle_id)).get(from.id);
+    const lines = input.lines.filter((l) => l.qty > 0);
+    if (lines.length === 0) throw new Error('返ってきた部数を入れてください');
+    for (const l of lines) {
+      if (!Number.isInteger(l.qty)) throw new Error('部数は整数で入れてください');
+      const left = state?.items.get(l.itemId)?.left ?? 0;
+      if (l.qty > left) throw new Error(`${(await db.items.get(l.itemId))?.name ?? '品目'}は「${from.name}」に${left}部しか残っていません`);
+    }
+    for (const l of lines) {
+      await moveStock(db, ctx, { itemId: l.itemId, qty: l.qty, from: from.id, to: to.id, reason: 'transfer', note: `委託: ${from.name}から返ってきた` });
+    }
+    return { moved: lines.length };
+  });
 }
 
 /** 手数料の既定値(売上 × 委託先の手数料率。1円未満は四捨五入) */
@@ -224,26 +231,32 @@ async function buildReport(db: HaifuDB, loc: Location, input: ReportInput, editi
 export async function recordConsignReport(
   db: HaifuDB, ctx: Ctx, input: ReportInput & { locationId: string },
 ): Promise<ConsignmentReport> {
-  const loc = await db.locations.get(input.locationId);
-  if (!isConsignee(loc)) throw new Error('委託先が見つかりません');
-  const report: ConsignmentReport = {
-    id: uuidv7(), circle_id: ctx.circleId, location_id: loc.id, ...(await buildReport(db, loc, input)),
-    voided_at: null, paid_on: null, client_updated_at: stamp(),
-  };
-  await db.transaction('rw', ['consignment_reports', 'outbox'], () => putAndQueue(db, 'consignment_reports', report));
-  return report;
+  return db.transaction('rw', TABLES, async () => {
+    const loc = await db.locations.get(input.locationId);
+    if (!isConsignee(loc)) throw new Error('委託先が見つかりません');
+    const report: ConsignmentReport = {
+      id: uuidv7(), circle_id: ctx.circleId, location_id: loc.id, ...(await buildReport(db, loc, input)),
+      voided_at: null, paid_on: null, client_updated_at: stamp(),
+    };
+    await putAndQueue(db, 'consignment_reports', report);
+    return report;
+  });
 }
 
 /** 入れた報告を直す(部数・売値・日付・手数料・メモ)。入金の日はそのまま */
-export async function updateConsignReport(db: HaifuDB, reportId: string, input: ReportInput): Promise<ConsignmentReport> {
-  const cur = await db.consignment_reports.get(reportId);
-  if (!cur) throw new Error('報告が見つかりません');
-  if (cur.voided_at) throw new Error('取り消した報告は直せません。先に戻してください');
-  const loc = await db.locations.get(cur.location_id);
-  if (!isConsignee(loc)) throw new Error('委託先が見つかりません');
-  const next: ConsignmentReport = { ...cur, ...(await buildReport(db, loc, input, cur)), client_updated_at: stamp() };
-  await db.transaction('rw', ['consignment_reports', 'outbox'], () => putAndQueue(db, 'consignment_reports', next));
-  return next;
+export async function updateConsignReport(
+  db: HaifuDB, reportId: string, input: ReportInput,
+): Promise<ConsignmentReport> {
+  return db.transaction('rw', TABLES, async () => {
+    const cur = await db.consignment_reports.get(reportId);
+    if (!cur) throw new Error('報告が見つかりません');
+    if (cur.voided_at) throw new Error('取り消した報告は直せません。先に戻してください');
+    const loc = await db.locations.get(cur.location_id);
+    if (!isConsignee(loc)) throw new Error('委託先が見つかりません');
+    const next: ConsignmentReport = { ...cur, ...(await buildReport(db, loc, input, cur)), client_updated_at: stamp() };
+    await putAndQueue(db, 'consignment_reports', next);
+    return next;
+  });
 }
 
 /** 報告を取り消す・戻す(入れ間違い) */

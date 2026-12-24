@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { readDraft, writeDraft } from '../app/cartDraft';
 import { db } from '../app/db';
@@ -8,6 +8,7 @@ import { EventNav } from '../components/EventNav';
 import { useToast } from '../components/Toast';
 import { draftFromSale } from '../domain/cart';
 import { deviceLabel } from '../domain/devices';
+import { dayIndexOf, dayLabel, daysOf } from '../domain/eventDays';
 import { filterHistory, historyRows, type HistoryFilter, type HistoryRow } from '../domain/history';
 import { PAYMENT_LABEL, methodOf } from '../domain/payment';
 import { voidTransaction } from '../domain/record';
@@ -45,6 +46,8 @@ export function HistoryPage() {
   const locked = !!data.closing;
   const active = rows.filter((r) => !r.voided);
   const sales = active.filter((r) => r.kind === 'sale');
+  // 2日以上のイベントでは、日の変わり目に見出しを出す
+  const dayOf = (r: HistoryRow | undefined) => (r && daysOf(data.event) > 1 ? dayIndexOf(data.event, Date.parse(r.txn.recorded_at)) : null);
   const labelOf = (id: string) => deviceLabel(names, id, ctx.deviceId);
 
   async function undo(r: HistoryRow) {
@@ -95,8 +98,10 @@ export function HistoryPage() {
 
         {shown.length === 0 && <p className="note">該当する記録はありません。</p>}
         <ul className={`hist${locked ? ' locked' : ''}`}>
-          {shown.map((r) => (
-            <li key={r.txn.id} className={`hr${r.voided ? ' void' : ''}`}>
+          {shown.map((r, i) => (
+            <Fragment key={r.txn.id}>
+            {dayOf(r) !== null && dayOf(r) !== dayOf(shown[i - 1]) && <li className="hist-day"><b>{dayLabel(dayOf(r)!)}</b></li>}
+            <li className={`hr${r.voided ? ' void' : ''}`}>
               <time className="num">{hhmm(r.txn.recorded_at)}</time>
               <span className="what">
                 <span className="label">{r.label}</span>
@@ -128,6 +133,7 @@ export function HistoryPage() {
                 </div>
               )}
             </li>
+            </Fragment>
           ))}
         </ul>
       </main>

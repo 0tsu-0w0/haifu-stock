@@ -37,7 +37,7 @@ describe('イベントと品目の削除', () => {
     expect((await db.events.get(ev.id))?.deleted_at).toBeTruthy();
     expect(await db.transactions.where('event_id').equals(ev.id).count()).toBe(1);
 
-    await restoreEvent(db, ev.id);
+    await restoreEvent(db, ctx, ev.id);
     expect((await db.events.get(ev.id))?.deleted_at).toBeNull();
   });
 
