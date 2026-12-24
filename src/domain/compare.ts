@@ -1,5 +1,5 @@
 import type { HaifuDB } from '../db/local';
-import { computeMoney, moneyAfterClosing, planCounts } from './closing';
+import { currentMoney } from './closing';
 import { eventReport, salesDuration } from './report';
 import { loadEventSnapshot, type EventSnapshot } from './snapshot';
 import { daysOf } from './eventDays';
@@ -38,7 +38,7 @@ export interface CompareRow {
 /** 1つのイベントの比較用の数字。確定済みはいまの持ち主で計算し直した値を使う(F-709 と同じ) */
 export function compareRow(s: EventSnapshot, typeName: Map<string, string> = new Map()): CompareRow {
   const r = eventReport(s);
-  const money = s.closing ? moneyAfterClosing(s) : computeMoney(s, planCounts(s));
+  const money = currentMoney(s);
   const d = salesDuration(s);
   return {
     eventId: s.event.id, name: s.event.name, heldOn: s.event.held_on, venue: s.event.venue?.trim() || null,

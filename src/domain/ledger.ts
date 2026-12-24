@@ -23,7 +23,15 @@ export function validMovements(movements: Movement[], active: Set<string>): Move
   return movements.filter((m) => m.transaction_id === null || active.has(m.transaction_id));
 }
 
+/**
+ * 在庫移動のメモのうち、集計で意味を見分けるもの。台帳は書き換えられず、古い記録もこの文言で残っているので、変えないこと
+ */
+export const NOTE_BRING_CANCEL = '持ち込みの取りやめ';
+export const NOTE_CONSIGN_FIX = '預かり数の訂正';
+export const NOTE_REOPEN = '終了処理のやり直し';
+
 export interface ItemAtEvent {
+  /** 持ち込んだ数。準備で減らした分は引き、終了処理のやり直しで戻った分は足さない */
   brought: number;
   sold: number;
   given: number;
@@ -55,9 +63,16 @@ export function eventItemSummary(args: {
 
   for (const m of moves) {
     const s = out.get(m.item_id) ?? empty();
-    if (m.to_location_id === loc) s.brought += m.qty;
+    const undo = m.note?.startsWith(NOTE_REOPEN) ?? false;
+    if (m.to_location_id === loc) {
+      // 終了処理のやり直しで戻ってきた分は、新しく持ち込んだのではなく、持ち帰りの取り消し
+      if (undo) s.takenBack -= m.qty;
+      else s.brought += m.qty;
+    }
     if (m.from_location_id === loc) {
-      if (m.reason === 'sale') s.sold += m.qty;
+      // 準備で数を減らした分と、終了処理での「持ち込み数を直す」の打ち消しは、持ち込んでいない
+      if (undo || m.note === NOTE_BRING_CANCEL || m.note === NOTE_CONSIGN_FIX) s.brought -= m.qty;
+      else if (m.reason === 'sale') s.sold += m.qty;
       else if (m.reason === 'giveaway') s.given += m.qty;
       else s.takenBack += m.qty;
       if (m.reason === 'sale' || m.reason === 'giveaway') {

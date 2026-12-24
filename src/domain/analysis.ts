@@ -1,3 +1,4 @@
+import { todayIso } from '../lib/format';
 import type { HaifuDB } from '../db/local';
 import type { EventClosing, EventRow, Item, Location, Movement, Owner, PrintRun, SetComponent, Txn, TxnLine } from '../db/types';
 import { activeTxnIds, eventItemSummary, lineAmount, untimedTxnIds, type ItemAtEvent } from './ledger';
@@ -250,7 +251,7 @@ export async function loadAnalysis(db: HaifuDB, circleId: string, opts: Forecast
   // 削除した品目・イベントは、目安や損益分岐の対象にしない
   const ownItems = items.filter((i) => selfIds.has(i.owner_id) && i.kind !== 'set' && !i.deleted_at);
   const itemById = new Map(items.map((i) => [i.id, i]));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const closingOf = new Map<string, EventClosing>(closings.filter((c) => !c.reopened_at).map((c) => [c.event_id, c]));
 
   // イベントごとの集計。確定済みは控えを使い、まだのイベントだけ、そのイベントの行を読んで計算する

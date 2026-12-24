@@ -5,7 +5,7 @@ import { assertOpen } from './closing';
 import { applyEquipmentIfPossible } from './equipment';
 import { MAX_DAYS, addDays, daysOf } from './eventDays';
 import { isItemColor } from './colors';
-import { eventItemSummary } from './ledger';
+import { NOTE_BRING_CANCEL, NOTE_CONSIGN_FIX, eventItemSummary } from './ledger';
 import { moveStock, type Ctx } from './record';
 import { locationStock } from './stock';
 import { createEvent } from './setup';
@@ -140,6 +140,46 @@ export async function addPrintRun(
     } satisfies EventItem);
   });
   return run;
+}
+
+/** 刷り上がりを入れた置き場所。記録がなければ undefined */
+export async function printRunLocation(db: HaifuDB, run: Pick<PrintRun, 'id' | 'item_id'>): Promise<Location | undefined> {
+  const m = await db.stock_movements.where('item_id').equals(run.item_id)
+    .filter((x) => x.print_run_id === run.id && x.reason === 'print').first();
+  return m?.to_location_id ? db.locations.get(m.to_location_id) : undefined;
+}
+
+/**
+ * 刷り記録の入れ間違いを直す(F-102)。部数を直したら、fixStock のとき、刷り上がりを入れた保管場所の在庫も差の分だけ動かす。
+ * 会場に直接搬入した分の部数は、持ち込みと終了処理の数に関わるので、ここでは直せない
+ */
+export async function updatePrintRun(
+  db: HaifuDB, ctx: Ctx,
+  input: { id: string; qty: number; totalCost: number; printedOn: string | null; printer?: string; fixStock: boolean },
+): Promise<PrintRun> {
+  if (!Number.isInteger(input.qty) || input.qty <= 0) throw new Error('刷った部数を入れてください');
+  if (!Number.isInteger(input.totalCost) || input.totalCost < 0) throw new Error('印刷費は0円以上の整数で入れてください');
+  return db.transaction('rw', ['print_runs', 'stock_movements', 'locations', 'outbox'], async () => {
+    const cur = await db.print_runs.get(input.id);
+    if (!cur) throw new Error('刷り記録が見つかりません');
+    const diff = input.qty - cur.qty;
+    if (diff !== 0) {
+      const loc = await printRunLocation(db, cur);
+      if (loc?.kind === 'event') throw new Error('会場に直接搬入した分の部数は、ここでは直せません。イベントの準備で持ち込み数を直してください');
+      if (loc && input.fixStock) {
+        await moveStock(db, ctx, {
+          itemId: cur.item_id, qty: Math.abs(diff), from: diff < 0 ? loc.id : null, to: diff > 0 ? loc.id : null,
+          reason: 'adjust', printRunId: cur.id, note: `刷り記録の訂正: ${cur.qty}部から${input.qty}部へ`,
+        });
+      }
+    }
+    const next: PrintRun = {
+      ...cur, qty: input.qty, total_cost: input.totalCost, printed_on: input.printedOn, printer: input.printer?.trim() || null,
+      client_updated_at: stamp(),
+    };
+    await putAndQueue(db, 'print_runs', next);
+    return next;
+  });
 }
 
 /**
@@ -305,11 +345,11 @@ export async function prepareEvent(
       if (own) {
         await moveStock(db, ctx, delta > 0
           ? { itemId: l.itemId, qty, from: opts.storageId, to: loc.id, reason: 'transfer', note: '持ち込み' }
-          : { itemId: l.itemId, qty, from: loc.id, to: opts.storageId, reason: 'transfer', note: '持ち込みの取りやめ' });
+          : { itemId: l.itemId, qty, from: loc.id, to: opts.storageId, reason: 'transfer', note: NOTE_BRING_CANCEL });
       } else {
         await moveStock(db, ctx, delta > 0
           ? { itemId: l.itemId, qty, from: null, to: loc.id, reason: 'consign_in', note: '受託品の預かり' }
-          : { itemId: l.itemId, qty, from: loc.id, to: null, reason: 'return_to_owner', note: '預かり数の訂正' });
+          : { itemId: l.itemId, qty, from: loc.id, to: null, reason: 'return_to_owner', note: NOTE_CONSIGN_FIX });
       }
       moved += qty;
     }

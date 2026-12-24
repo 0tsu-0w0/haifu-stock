@@ -2,6 +2,7 @@ import { putAndQueue, type HaifuDB } from '../db/local';
 import type { ConsignmentReport, Item, Location, Movement } from '../db/types';
 import { uuidv7 } from '../lib/uuid';
 import { moveStock, type Ctx } from './record';
+import { todayIso } from '../lib/format';
 import { byName } from '../lib/names';
 
 // 委託に出す(F-601〜603)。自分の本を書店やほかのサークルに預けて売ってもらう。
@@ -100,7 +101,7 @@ export function summarizeConsignees(
     const from = m.from_location_id ? out.get(m.from_location_id) : undefined;
     if (into) {
       itemOf(into, m.item_id).sent += m.qty;
-      const day = m.recorded_at.slice(0, 10);
+      const day = todayIso(new Date(m.recorded_at));
       touch(into, day);
       const first = into.firstSent.get(m.item_id);
       if (!first || day < first) into.firstSent.set(m.item_id, day);

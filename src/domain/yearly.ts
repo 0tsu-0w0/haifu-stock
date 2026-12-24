@@ -2,7 +2,7 @@ import type { HaifuDB } from '../db/local';
 import type { ExpenseCategory } from '../db/types';
 import { toCsv } from './backup';
 import { EXPENSE_LABEL } from './catalog';
-import { computeMoney, moneyAfterClosing, planCounts } from './closing';
+import { currentMoney } from './closing';
 import { consigneeState } from './consignOut';
 import { deriveEvent, loadEventSnapshot } from './snapshot';
 
@@ -69,9 +69,10 @@ const yearOf = (date: string | null | undefined) => (date && /^\d{4}-/.test(date
 
 /** 記録のある年(新しい順)。記録がなければ今年だけ */
 export async function yearsWithData(db: HaifuDB, circleId: string): Promise<number[]> {
-  const [events, items] = await Promise.all([
+  const [events, items, reports] = await Promise.all([
     db.events.where('circle_id').equals(circleId).filter((e) => !e.deleted_at).toArray(),
     db.items.where('circle_id').equals(circleId).toArray(),
+    db.consignment_reports.where('circle_id').equals(circleId).filter((r) => !r.voided_at).toArray(),
   ]);
   const itemIds = new Set(items.map((i) => i.id));
   const runs = (await db.print_runs.toArray()).filter((r) => itemIds.has(r.item_id));
@@ -79,6 +80,11 @@ export async function yearsWithData(db: HaifuDB, circleId: string): Promise<numb
   for (const e of events) years.add(yearOf(e.held_on)!);
   for (const r of runs) {
     const y = yearOf(r.printed_on);
+    if (y) years.add(y);
+  }
+  // 委託の売上しかない年も選べるようにする
+  for (const r of reports) {
+    const y = yearOf(r.reported_on);
     if (y) years.add(y);
   }
   return [...years].sort((a, b) => b - a);
@@ -103,7 +109,7 @@ export async function loadYearSummary(db: HaifuDB, circleId: string, year: numbe
     const s = await loadEventSnapshot(db, ev.id);
     if (!s) continue;
     // 確定済みは、いまの記録から計算し直した値を使う(イベントの比較と同じ)
-    const money = s.closing ? moneyAfterClosing(s) : computeMoney(s, planCounts(s));
+    const money = currentMoney(s);
     const { totals } = deriveEvent(s);
     for (const e of s.expenses) {
       const amount = e.actual_amount ?? e.planned_amount ?? 0;

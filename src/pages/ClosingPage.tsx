@@ -438,7 +438,7 @@ function SettleStep(props: {
               {x.lines.map((l) => (
                 <tr key={l.item.id}><td>{l.item.name}</td><td>{l.soldQty}部 {yen(l.amount)}・返却 {l.returnedQty}部</td></tr>
               ))}
-              <tr><td>受託手数料({Math.round(x.feeRate * 100)}%)</td><td>−{yen(x.fee)}</td></tr>
+              <tr><td>受託手数料({Math.round(x.feeRate * 1000) / 10}%)</td><td>−{yen(x.fee)}</td></tr>
               <tr className="total-row"><td>お支払い</td><td>{yen(x.payout)}</td></tr>
             </tbody>
           </table>

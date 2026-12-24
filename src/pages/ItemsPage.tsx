@@ -77,7 +77,7 @@ export function ItemsPage() {
         if (mine.length === 0) return null;
         return (
           <section key={o.id} className="group">
-            <h3 className="section">{o.is_self ? '自分の頒布物' : `受託: ${o.name}(手数料 ${Math.round(o.default_fee_rate * 100)}%)`}<small className="k"> {mine.length}品目</small></h3>
+            <h3 className="section">{o.is_self ? '自分の頒布物' : `受託: ${o.name}(手数料 ${Math.round(o.default_fee_rate * 1000) / 10}%)`}<small className="k"> {mine.length}品目</small></h3>
             <ul className="card item-list">
               {mine.map((i) => (
                 <li key={i.id}>

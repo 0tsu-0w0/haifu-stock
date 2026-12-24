@@ -4,7 +4,7 @@ import type {
 } from '../db/types';
 import { hhmm } from '../lib/format';
 import { uuidv7 } from '../lib/uuid';
-import { activeTxnIds, lineAmount } from './ledger';
+import { NOTE_REOPEN, activeTxnIds, lineAmount } from './ledger';
 import { moveStock, recordGiveaway, recordSale, type Ctx } from './record';
 import { deriveEvent, loadEventSnapshot, type EventSnapshot } from './snapshot';
 
@@ -147,6 +147,9 @@ export function moneyAfterClosing(s: EventSnapshot): Money {
   }
   return m;
 }
+
+/** いまのイベントの収支。確定の前は残数確認の「販売を追加」も含め、確定のあとは台帳の記録だけで計算する */
+export const currentMoney = (s: EventSnapshot): Money => (s.closing ? moneyAfterClosing(s) : computeMoney(s, planCounts(s)));
 
 /** 現金の差異から考えられる原因(F-503) */
 export function cashDiffHints(
@@ -368,7 +371,7 @@ export async function reopenClosing(db: HaifuDB, ctx: Ctx, eventId: string): Pro
         from_location_id: m.to_location_id,
         to_location_id: m.from_location_id,
         reason: REVERSE_REASON[m.reason] ?? 'adjust',
-        note: `終了処理のやり直し: ${m.note?.replace(/^終了処理: /, '') ?? ''}を戻す`,
+        note: `${NOTE_REOPEN}: ${m.note?.replace(/^終了処理: /, '') ?? ''}を戻す`,
         device_id: ctx.deviceId,
         recorded_by: ctx.userId,
         recorded_at: at,
@@ -388,7 +391,7 @@ export function settlementText(eventName: string, x: Settlement): string {
     `${x.name} 様`,
     ...x.lines.map((l) => `${l.item.name}: 販売 ${l.soldQty}部 ${yen(l.amount)} / 返却 ${l.returnedQty}部`),
     `売上 ${yen(x.amount)}`,
-    `受託手数料(${Math.round(x.feeRate * 100)}%) ${yen(x.fee)}`,
+    `受託手数料(${Math.round(x.feeRate * 1000) / 10}%) ${yen(x.fee)}`,
     `お支払い ${yen(x.payout)}`,
   ].join('\n');
 }

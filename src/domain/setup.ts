@@ -1,5 +1,6 @@
 import { getMeta, putAndQueue, setMeta, type HaifuDB } from '../db/local';
 import type { CashCount, EventItem, EventRow, Expense, Item, Location, Owner, PrintRun, SetComponent } from '../db/types';
+import { todayIso } from '../lib/format';
 import { uuidv7 } from '../lib/uuid';
 import { moveStock, type Ctx } from './record';
 
@@ -102,7 +103,7 @@ export async function addSampleData(db: HaifuDB, ctx: Ctx): Promise<EventRow> {
   const owners: Record<string, Owner> = {};
   const ids: Record<string, string> = {};
   const today = new Date();
-  const heldOn = today.toISOString().slice(0, 10);
+  const heldOn = todayIso(today);
   const startsAt = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 11, 0).toISOString();
   const ev = await createEvent(db, ctx, { name: 'コミティア(見本)', heldOn, spaceNo: 'A12a', startsAt });
   const evLoc = (await db.locations.where('event_id').equals(ev.id).first())!;

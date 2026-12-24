@@ -25,7 +25,7 @@ import { bringHints } from '../domain/bring';
 import { MAX_DAYS, addDays, daysOf } from '../domain/eventDays';
 import { hasConsignors } from '../domain/consign';
 import { storageStock } from '../domain/stock';
-import { yen } from '../lib/format';
+import { todayIso, yen } from '../lib/format';
 import { byName } from '../lib/names';
 
 const toLocalTime = (iso: string | null) => {
@@ -85,7 +85,7 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
     };
   }, [ctx?.circleId, eventId]);
 
-  const [info, setInfo] = useState({ name: '', date: new Date().toISOString().slice(0, 10), space: '', venue: '', time: '', endTime: '', type: '', newType: '', days: 1 });
+  const [info, setInfo] = useState({ name: '', date: todayIso(), space: '', venue: '', time: '', endTime: '', type: '', newType: '', days: 1 });
   const [lines, setLines] = useState<Map<string, PrepareLine> | null>(null);
   const [newExp, setNewExp] = useState<{ category: ExpenseCategory; amount: string }>({ category: 'booth_fee', amount: '' });
   const [error, setError] = useState('');

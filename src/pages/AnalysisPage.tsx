@@ -15,7 +15,7 @@ import {
   priceTrial, reprintPlans,
   type AnalysisData, type ForecastOptions, type ReprintPlan,
 } from '../domain/analysis';
-import { computeMoney, planCounts } from '../domain/closing';
+import { currentMoney } from '../domain/closing';
 import { loadEventSnapshot } from '../domain/snapshot';
 import { hhmm, yen } from '../lib/format';
 import { eventHasConsignment } from '../domain/consign';
@@ -344,14 +344,14 @@ function EventBreakEven({ data, selected, onSelect }: { data: AnalysisData; sele
     if (!evId) return null;
     const snap = await loadEventSnapshot(db, evId);
     if (!snap) return null;
-    const money = computeMoney(snap, planCounts(snap));
+    const money = currentMoney(snap);
     // 売上がまだないときに使う、前回までの粗利率
     const earlier = events.filter((e) => e.held_on < snap.event.held_on);
     let prev: number | null = null;
     for (const e of earlier) {
       const s = await loadEventSnapshot(db, e.id);
       if (!s) continue;
-      const m = computeMoney(s, planCounts(s));
+      const m = currentMoney(s);
       if (m.own > 0) { prev = (m.own - m.cost) / m.own; break; }
     }
     return { snap, money, be: eventBreakEven(money, prev) };

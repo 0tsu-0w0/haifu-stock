@@ -1,7 +1,7 @@
 import { getMeta, setMeta, type HaifuDB } from '../db/local';
 import { TABLES, outboxKey } from '../db/tables';
 import type { GiveawayKind, Item, Movement, MovementReason, Owner } from '../db/types';
-import { computeMoney, planCounts } from './closing';
+import { currentMoney } from './closing';
 import { GIVE_LABEL } from './history';
 import { activeTxnIds, lineAmount } from './ledger';
 import { eventReport } from './report';
@@ -198,7 +198,7 @@ export async function eventItemsCsv(db: HaifuDB, eventId: string): Promise<strin
 export async function eventMoneyCsv(db: HaifuDB, eventId: string): Promise<string> {
   const snap = await loadEventSnapshot(db, eventId);
   if (!snap) throw new Error('イベントが見つかりません');
-  const m = computeMoney(snap, planCounts(snap));
+  const m = currentMoney(snap);
   const out: (string | number | null)[][] = [['区分', '内容', '金額']];
   out.push(['売上', '全体', m.total]);
   if (m.settlements.length > 0) {
@@ -239,7 +239,7 @@ export async function eventsCsv(db: HaifuDB, circleId: string): Promise<string> 
     const own = r.rows.filter((x) => !x.ownerName).reduce((a, x) => a + x.amount, 0);
     const expenses = snap.expenses.reduce((a, x) => a + (x.actual_amount ?? x.planned_amount ?? 0), 0);
     // 収支は、終了処理・イベントの収支のCSVと同じ計算(自分の分の売上 − 原価 + 受託手数料 − 経費)
-    const m = computeMoney(snap, planCounts(snap));
+    const m = currentMoney(snap);
     out.push([e.held_on, e.name, r.amount, r.qty, r.txnCount, r.perCustomer, r.discount, own, r.amount - own, expenses, m.cost, m.fee, m.profit]);
   }
   return toCsv(out);

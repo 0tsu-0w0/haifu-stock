@@ -10,6 +10,7 @@ import { NumberField } from '../components/NumberField';
 import { PageHeader } from '../components/PageHeader';
 import { PageTabs } from '../components/PageTabs';
 import { PrintPlan } from '../components/PrintPlan';
+import { PrintRunRow } from '../components/PrintRunRow';
 import { StockFix } from '../components/StockFix';
 import { useToast } from '../components/Toast';
 import type { ItemKind } from '../db/types';
@@ -328,12 +329,7 @@ function ItemForm({ itemId }: { itemId: string | undefined }) {
           <h3 className="section">刷り記録</h3>
           <div className="card">
             {data.runs.length === 0 && <span className="k">まだありません。刷った部数と印刷費を入れると、損益分岐が出せます。</span>}
-            {data.runs.map((r) => (
-              <div className="rowx" key={r.id}>
-                <span>{r.edition === 1 ? '初版' : `第${r.edition}版`}{r.printed_on ? `・${r.printed_on}` : ''}{r.printer ? `・${r.printer}` : ''}</span>
-                <span className="k num">{r.qty}部 {yen(r.total_cost)}</span>
-              </div>
-            ))}
+            {data.runs.map((r) => <PrintRunRow key={r.id} ctx={ctx} run={r} />)}
             {data.runs.length > 0 && be !== null && (
               <p className="note">
                 印刷費の合計 {yen(printCost)}(1部あたり {yen(Math.round(printCost / printed))})
