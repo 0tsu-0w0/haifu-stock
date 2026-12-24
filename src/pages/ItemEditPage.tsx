@@ -21,6 +21,7 @@ import { hasConsignors } from '../domain/consign';
 import { breakEvenQty } from '../domain/ledger';
 import { storageStock } from '../domain/stock';
 import { todayIso, yen } from '../lib/format';
+import { useOnce } from '../lib/once';
 
 const NEW_OWNER = '__new__';
 
@@ -44,7 +45,7 @@ function ItemForm({ itemId }: { itemId: string | undefined }) {
     const [item, owners, items, storages, runs, comps, stock, prodCost, events] = await Promise.all([
       isNew ? undefined : db.items.get(itemId!),
       db.owners.where('circle_id').equals(ctx.circleId).toArray(),
-      db.items.where('circle_id').equals(ctx.circleId).filter((i) => !i.archived_at && !i.deleted_at).toArray(),
+      db.items.where('circle_id').equals(ctx.circleId).toArray(),
       db.locations.where('circle_id').equals(ctx.circleId).filter((l) => l.kind === 'storage').toArray(),
       isNew ? [] : db.print_runs.where('item_id').equals(itemId!).sortBy('edition'),
       isNew ? [] : db.set_components.where('set_item_id').equals(itemId!).toArray(),
@@ -67,6 +68,7 @@ function ItemForm({ itemId }: { itemId: string | undefined }) {
   const [prod, setProd] = useState<string | null>(null);
   const [prodError, setProdError] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const once = useOnce();
 
   useEffect(() => {
     if (!data || loaded) return;
@@ -88,7 +90,7 @@ function ItemForm({ itemId }: { itemId: string | undefined }) {
   const isOwn = form.ownerId !== NEW_OWNER && (owner?.is_self ?? false);
   // 受託元を登録するまで、持ち主の欄は出さない(Issue #22。受託元は設定で追加する)
   const consign = hasConsignors(data.owners);
-  const candidates = data.items.filter((i) => i.kind !== 'set' && i.id !== item?.id);
+  const candidates = data.items.filter((i) => i.kind !== 'set' && i.id !== item?.id && !i.archived_at && !i.deleted_at);
   const printCost = data.runs.reduce((a, r) => a + r.total_cost, 0);
   // 損益分岐の費用 = 印刷費 + 制作費(F-107)
   const fixedCost = printCost + data.prodCost;
@@ -102,22 +104,25 @@ function ItemForm({ itemId }: { itemId: string | undefined }) {
   async function save() {
     setError('');
     try {
-      let ownerId = form.ownerId;
-      if (ownerId === NEW_OWNER) {
-        const fee = Number(newOwner.fee);
-        ownerId = (await saveOwner(db, ctx!, { name: newOwner.name, feeRate: Number.isFinite(fee) ? fee / 100 : NaN })).id;
-      }
-      const saved = await saveItem(db, ctx!, {
-        id: item?.id, name: form.name, kind: form.kind, price: Number(form.price === '' ? NaN : form.price), ownerId,
-        lowThreshold: Number(form.low === '' ? NaN : form.low),
-        color: form.color,
-        issuedOn: form.issuedOn || null,
-        memo: form.memo,
-        components: [...components].filter(([, q]) => q > 0).map(([id, q]) => ({ itemId: id, qty: q })),
+      // 品目の入力に間違いがあったら、受託元も作らない(直して押し直したときに、同じ受託元が2つできないように)
+      const saved = await db.transaction('rw', ['owners', 'items', 'set_components', 'outbox'], async () => {
+        let ownerId = form.ownerId;
+        if (ownerId === NEW_OWNER) {
+          const fee = Number(newOwner.fee);
+          ownerId = (await saveOwner(db, ctx!, { name: newOwner.name, feeRate: Number.isFinite(fee) ? fee / 100 : NaN })).id;
+        }
+        return saveItem(db, ctx!, {
+          id: item?.id, name: form.name, kind: form.kind, price: Number(form.price === '' ? NaN : form.price), ownerId,
+          lowThreshold: Number(form.low === '' ? NaN : form.low),
+          color: form.color,
+          issuedOn: form.issuedOn || null,
+          memo: form.memo,
+          components: [...components].filter(([, q]) => q > 0).map(([id, q]) => ({ itemId: id, qty: q })),
+        });
       });
       toast(item ? '保存しました' : `${saved.name} を登録しました`);
       if (!item) navigate(`/items/${saved.id}`, { replace: true });
-      else setForm((f) => ({ ...f, ownerId }));
+      else setForm((f) => ({ ...f, ownerId: saved.owner_id }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -176,7 +181,7 @@ function ItemForm({ itemId }: { itemId: string | undefined }) {
       />
 
       <section className="prep-panel" hidden={tab !== 'info'} aria-label="基本">
-      <form id="item-form" className="card form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form id="item-form" className="card form" onSubmit={(e) => { e.preventDefault(); void once(save); }}>
         <label htmlFor="item-name">品目名</label>
         <input id="item-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="新刊「夜行列車の記録」" />
 
@@ -341,7 +346,7 @@ function ItemForm({ itemId }: { itemId: string | undefined }) {
             )}
           </div>
 
-          <form className="card form" onSubmit={(e) => { e.preventDefault(); void addRun(); }}>
+          <form className="card form" onSubmit={(e) => { e.preventDefault(); void once(addRun); }}>
             <b>刷り記録を追加</b>
             <div className="two">
               <span>

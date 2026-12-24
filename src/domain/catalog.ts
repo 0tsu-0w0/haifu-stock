@@ -110,18 +110,18 @@ export async function addPrintRun(
   if (!Number.isInteger(input.totalCost) || input.totalCost < 0) throw new Error('印刷費は0円以上の整数で入れてください');
   const item = await db.items.get(input.itemId);
   if (!item || item.kind === 'set') throw new Error('刷り記録をつけられる品目ではありません');
-  const editions = await db.print_runs.where('item_id').equals(input.itemId).count();
-  const run: PrintRun = {
-    id: uuidv7(), circle_id: ctx.circleId, item_id: input.itemId, edition: editions + 1,
-    printed_on: input.printedOn, qty: input.qty, total_cost: input.totalCost, printer: input.printer?.trim() || null,
-    client_updated_at: stamp(),
-  };
-  const label = `${run.edition === 1 ? '初版' : `第${run.edition}版`}の刷り上がり`;
-  await db.transaction('rw', ['print_runs', 'stock_movements', 'locations', 'outbox', 'event_items', 'event_closings', 'transactions'], async () => {
+  return db.transaction('rw', ['print_runs', 'stock_movements', 'locations', 'outbox', 'event_items', 'event_closings', 'transactions'], async () => {
+    const last = (await db.print_runs.where('item_id').equals(input.itemId).toArray()).reduce((m, r) => Math.max(m, r.edition), 0);
+    const run: PrintRun = {
+      id: uuidv7(), circle_id: ctx.circleId, item_id: input.itemId, edition: last + 1,
+      printed_on: input.printedOn, qty: input.qty, total_cost: input.totalCost, printer: input.printer?.trim() || null,
+      client_updated_at: stamp(),
+    };
+    const label = `${run.edition === 1 ? '初版' : `第${run.edition}版`}の刷り上がり`;
     if (!input.toEventId) {
       await putAndQueue(db, 'print_runs', run);
       await moveStock(db, ctx, { itemId: input.itemId, qty: input.qty, from: null, to: input.toLocationId, reason: 'print', printRunId: run.id, note: label });
-      return;
+      return run;
     }
     // 直接搬入(F-302): 刷った分をそのままイベントの置き場所に入れ、持ち込みに加える
     await assertOpen(db, input.toEventId);
@@ -138,8 +138,8 @@ export async function addPrintRun(
       sort_order: prev?.sort_order ?? others.reduce((m, e) => Math.max(m, e.sort_order + 1), 0),
       removed_at: null, client_updated_at: stamp(),
     } satisfies EventItem);
+    return run;
   });
-  return run;
 }
 
 /** 刷り上がりを入れた置き場所。記録がなければ undefined */

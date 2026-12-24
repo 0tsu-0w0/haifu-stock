@@ -211,6 +211,13 @@ async function readAllEventRows(db: HaifuDB, eventIds: Set<string>): Promise<Map
   return out;
 }
 
+/** 販売の明細がそろっているか。明細だけまだ届いていないときは、集計を控えない */
+function linesComplete({ txns, lines }: EventRows): boolean {
+  const active = activeTxnIds(txns);
+  const has = new Set(lines.map((l) => l.transaction_id));
+  return txns.every((t) => t.type !== 'sale' || !active.has(t.id) || has.has(t.id));
+}
+
 function digestOf(rows: EventRows, items: Item[], setComponents: SetComponent[]): EventDigest {
   const { loc, txns, movements, lines } = rows;
   const active = activeTxnIds(txns);
@@ -257,11 +264,15 @@ export async function loadAnalysis(db: HaifuDB, circleId: string, opts: Forecast
   // イベントごとの集計。確定済みは控えを使い、まだのイベントだけ、そのイベントの行を読んで計算する
   const digests = new Map<string, EventDigest>();
   const missing: { ev: EventRow; key: string | null }[] = [];
+  // 確定の記録のあとから販売や在庫の動きが届く(同期の途中)ことがあるので、件数もキーに入れる
+  const counts = new Map(await Promise.all([...closingOf.keys()].map(async (id): Promise<[string, string]> => [id, (await Promise.all([
+    db.transactions.where('event_id').equals(id).count(), db.stock_movements.where('event_id').equals(id).count(),
+  ])).join('/')])));
   for (const ev of events) {
     const closing = closingOf.get(ev.id);
     const evBreaks = breaks.filter((b) => b.event_id === ev.id);
     const key = closing
-      ? [closing.id, ev.client_updated_at, evBreaks.length, evBreaks.reduce((a, b) => (b.client_updated_at > a ? b.client_updated_at : a), '')].join('|')
+      ? [closing.id, counts.get(ev.id), ev.client_updated_at, evBreaks.length, evBreaks.reduce((a, b) => (b.client_updated_at > a ? b.client_updated_at : a), '')].join('|')
       : null;
     const hit = key ? digestCache.get(ev.id) : undefined;
     if (hit && hit.key === key) digests.set(ev.id, hit.digest);
@@ -272,7 +283,7 @@ export async function loadAnalysis(db: HaifuDB, circleId: string, opts: Forecast
   await Promise.all(missing.map(async ({ ev, key }) => {
     const rows = bulk ? bulk.get(ev.id)! : await readEventRows(db, ev);
     const digest = digestOf(rows, items, setComponents);
-    if (key) digestCache.set(ev.id, { key, digest });
+    if (key && linesComplete(rows)) digestCache.set(ev.id, { key, digest });
     digests.set(ev.id, digest);
   }));
 

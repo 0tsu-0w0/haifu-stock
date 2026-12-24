@@ -237,7 +237,7 @@ function ReprintCard({ plan, opts }: { plan: ReprintPlan; opts: ForecastOptions 
 function ItemBreakEvens({ circleId, data, selected, onSelect }: { circleId: string; data: AnalysisData; selected: string | null; onSelect: (id: string) => void }) {
   // 委託で売れた分(損益分岐には入れず、並べて出す。決定事項 #15)
   const shop = useLiveQuery(async () => consignByItem(await consigneeState(db, circleId)), [circleId]);
-  const list = useMemo(() => data.ownItems.filter((i) => !i.archived_at).map((i) => itemBreakEven(data, i)), [data]);
+  const list = useMemo(() => data.ownItems.filter((i) => !i.archived_at || i.id === selected).map((i) => itemBreakEven(data, i)), [data, selected]);
   const [edition, setEdition] = useState<number | undefined>(undefined);
   // 価格を変えたときの試算(F-1106)。null は試算していない
   const [trial, setTrial] = useState<number | null>(null);

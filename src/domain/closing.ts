@@ -261,8 +261,10 @@ export async function confirmClosing(
       } else if (r.handling === 'lost') {
         txnIds.push((await recordGiveaway(db, ctx, { eventId, itemId: r.item.id, qty: -r.diff, kind: 'lost', source: 'closing' })).id);
       } else if (r.handling === 'fix_bring') {
+        // 受託品は持ち主から預かった数の間違いなので、自分の保管場所からは引かない
+        const mine = before.owners.find((o) => o.id === r.item.owner_id)?.is_self ?? true;
         movementIds.push((await moveStock(db, ctx, {
-          itemId: r.item.id, qty: r.diff, from: opts.returnLocationId, to: evLoc, reason: 'adjust', note: '終了処理: 持ち込み数の修正',
+          itemId: r.item.id, qty: r.diff, from: mine ? opts.returnLocationId : null, to: evLoc, reason: 'adjust', note: '終了処理: 持ち込み数の修正',
         })).id);
       }
     }

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../app/db';
 import { usePref } from '../app/prefs';
+import { useOnce } from '../lib/once';
 import { useCtx } from '../app/useCtx';
 import { ConfirmButton } from '../components/ConfirmButton';
 import { ExpenseAdd, ExpenseRow } from '../components/Expenses';
@@ -92,6 +93,7 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
   const [edits, setEdits] = useState<LineEdits>(new Map());
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const once = useOnce();
   const [copyFrom, setCopyFrom] = useState('');
   const [srcId, setSrcId] = useState('');
   /** イベント価格の欄を開いた品目(ふだんは隠し、変えてあるものだけ出す) */
@@ -372,7 +374,7 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
       />
       {locked && <p className="note">このイベントは終了処理を確定済みです。変えられるのは、経費と基本の内容だけです。</p>}
 
-      <form hidden={tab !== 'info'} className="card form" onSubmit={(e) => { e.preventDefault(); void saveInfo(); }}>
+      <form hidden={tab !== 'info'} className="card form" onSubmit={(e) => { e.preventDefault(); void once(saveInfo); }}>
         <label htmlFor="ev-name">イベント名</label>
         <input id="ev-name" value={info.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} placeholder="コミティア150" />
         <div className="two">

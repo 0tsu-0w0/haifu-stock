@@ -5,6 +5,7 @@ import type { Item, Reservation } from '../db/types';
 import { activeTxnIds } from '../domain/ledger';
 import type { Ctx } from '../domain/record';
 import { cancelReservation, saveReservation, statusOf } from '../domain/reservations';
+import { useOnce } from '../lib/once';
 import { useToast } from './Toast';
 import { byName } from '../lib/names';
 
@@ -26,6 +27,7 @@ export function useReservations(eventId: string) {
 export function ReservationsCard(props: { ctx: Ctx; eventId: string; items: Item[]; locked: boolean; remaining: (itemId: string) => number }) {
   const { ctx, eventId, items, locked, remaining } = props;
   const toast = useToast();
+  const once = useOnce();
   const list = useReservations(eventId) ?? [];
   const [form, setForm] = useState({ name: '', itemId: '', qty: '1' });
   const held = list.filter((r) => r.status === 'held');
@@ -62,6 +64,7 @@ export function ReservationsCard(props: { ctx: Ctx; eventId: string; items: Item
           className="resv-add"
           onSubmit={async (e) => {
             e.preventDefault();
+            await once(async () => {
             try {
               await saveReservation(db, ctx, { eventId, itemId, qty: Number(form.qty), name: form.name });
               toast(`${form.name.trim()} の取り置きを入れました`);
@@ -69,6 +72,7 @@ export function ReservationsCard(props: { ctx: Ctx; eventId: string; items: Item
             } catch (err) {
               toast(err instanceof Error ? err.message : String(err));
             }
+            });
           }}
         >
           <input aria-label="頼んだ人" placeholder="頼んだ人(呼び名・メモ)" value={form.name} maxLength={50} onChange={(e) => setForm({ ...form, name: e.target.value })} />

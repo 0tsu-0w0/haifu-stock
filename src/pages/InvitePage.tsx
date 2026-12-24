@@ -22,14 +22,16 @@ export function InvitePage() {
   const [invites, setInvites] = useState<InviteRow[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [listError, setListError] = useState('');
   const loggedIn = !!session && !session.anonymous;
 
   const refresh = async () => {
     if (!backend || !loggedIn) return;
+    setListError('');
     try {
       setInvites(await backend.listInvites(eventId));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setListError(e instanceof Error ? e.message : String(e));
     }
   };
   useEffect(() => {
@@ -114,7 +116,13 @@ export function InvitePage() {
 
       <h3 className="section">有効な招待</h3>
       <div className="card">
-        {invites === null && <span className="k">読み込み中…</span>}
+        {invites === null && !listError && <span className="k">読み込み中…</span>}
+        {listError && (
+          <div className="rowx">
+            <span className="k">一覧を読み込めませんでした({listError})</span>
+            <button className="sbtn" onClick={() => void refresh()}>もう一度</button>
+          </div>
+        )}
         {invites?.length === 0 && <span className="k">ありません</span>}
         {invites?.map((inv) => (
           <div className="rowx" key={inv.id}>

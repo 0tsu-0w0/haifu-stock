@@ -15,6 +15,7 @@ import { RegisterTour } from '../components/RegisterTour';
 import { SyncStatus } from '../components/SyncStatus';
 import { AppVersion } from '../components/UpdateBanner';
 import { useToast } from '../components/Toast';
+import { useOnce } from '../lib/once';
 import type { Owner } from '../db/types';
 import { addStorage, renameLocation, saveCircleName, saveOwner, setOwnerArchived, setStorageArchived } from '../domain/catalog';
 import { saveDeviceName } from '../domain/devices';
@@ -44,6 +45,7 @@ export function SettingsPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [showArchivedStorages, setShowArchivedStorages] = useState(false);
   const [newStorage, setNewStorage] = useState('');
+  const once = useOnce();
 
   useEffect(() => {
     if (data?.circle) setCircleName(data.circle.name);
@@ -124,7 +126,7 @@ export function SettingsPage() {
         )}
         <form
           className="name-row"
-          onSubmit={(e) => { e.preventDefault(); void attempt(async () => { await addStorage(db, ctx, newStorage); setNewStorage(''); }, `「${newStorage.trim()}」を足しました`); }}
+          onSubmit={(e) => { e.preventDefault(); void once(() => attempt(async () => { await addStorage(db, ctx, newStorage); setNewStorage(''); }, `「${newStorage.trim()}」を足しました`)); }}
         >
           <input aria-label="新しい保管場所の名前" placeholder="例: 実家、倉庫" value={newStorage} onChange={(e) => setNewStorage(e.target.value)} />
           <button className="sbtn" disabled={!newStorage.trim()}>足す</button>
@@ -156,10 +158,10 @@ export function SettingsPage() {
           onSubmit={(e) => {
             e.preventDefault();
             const fee = newOwner.fee === '' ? 0 : Number(newOwner.fee) / 100;
-            void attempt(async () => {
+            void once(() => attempt(async () => {
               await saveOwner(db, ctx, { name: newOwner.name, feeRate: fee });
               setNewOwner({ name: '', fee: '' });
-            }, `${newOwner.name.trim()} を追加しました`);
+            }, `${newOwner.name.trim()} を追加しました`));
           }}
         >
           <input aria-label="受託元の名前" placeholder="サークル名" value={newOwner.name} onChange={(e) => setNewOwner({ ...newOwner, name: e.target.value })} />

@@ -162,8 +162,16 @@ export function LoginPage() {
   const verify = () => run(async () => {
     const c = code.replace(/\s/g, '');
     if (!/^\d{6,10}$/.test(c)) throw new Error('メールに届いたコード(数字)を、全部入れてください');
-    const { userId } = await backend.verifyCode(email.trim(), c);
-    await completeLogin(userId);
+    // ログインが済むと、画面を開き直したときの後処理も動こうとする。ここで続きをするので、二重に動かさない
+    resumed.current = true;
+    try {
+      const { userId } = await backend.verifyCode(email.trim(), c);
+      await setMeta(db, PENDING_KEY, null);
+      await completeLogin(userId);
+    } catch (e) {
+      resumed.current = false;
+      throw e;
+    }
   });
 
   const google = () => run(async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { freshDb, itemId } from '../test/helpers';
 import {
-  cashDiffHints, computeMoney, confirmClosing, planCounts, plannedExtraSales, saveCash, saveCount, saveCountFrom,
+  cashDiffHints, computeMoney, confirmClosing, planCounts, plannedExtraSales, reopenClosing, saveCash, saveCount, saveCountFrom,
 } from './closing';
 import { stockByLocation } from './ledger';
 import { recordSale, voidTransaction } from './record';
@@ -85,6 +85,20 @@ describe('終了処理', () => {
     await expect(voidTransaction(db, ctx, s.txns[0].id)).rejects.toThrow('確定済み');
     await expect(saveCash(db, ctx, ev.id, 100, 1)).rejects.toThrow('確定済み');
     await expect(confirmClosing(db, ctx, ev.id, { returnLocationId: home.id })).rejects.toThrow('確定済み');
+  });
+
+  it('受託品の持ち込み数を増やしても、自分の保管場所からは引かない。やり直しもできる', async () => {
+    const { db, ctx, ev, home, snap, row } = await setup();
+    const id = await itemId(db, '友人の本');
+    const { theo } = await row('友人の本');
+    await saveCountFrom(db, ctx, ev.id, await row('友人の本'), theo + 2);
+    const atHome = async () => stockByLocation(await db.stock_movements.toArray(), (await snap()).txns).get(`${id}|${home.id}`) ?? 0;
+    await confirmClosing(db, ctx, ev.id, { returnLocationId: home.id });
+    expect(await atHome()).toBe(0);
+    expect((await row('友人の本')).theo).toBe(0);
+    await reopenClosing(db, ctx, ev.id);
+    expect(await atHome()).toBe(0);
+    expect(await row('友人の本')).toMatchObject({ theo, counted: theo + 2, handling: 'fix_bring' });
   });
 
   it('収支は自分の分の売上 + 受託手数料 − 経費 − 原価', async () => {

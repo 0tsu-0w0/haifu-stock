@@ -3,6 +3,7 @@ import { db } from '../app/db';
 import type { Expense, ExpenseCategory } from '../db/types';
 import { EXPENSE_LABEL, saveExpense } from '../domain/catalog';
 import type { Ctx } from '../domain/record';
+import { useOnce } from '../lib/once';
 import { useToast } from './Toast';
 
 const digits = (v: string) => v.replace(/\D/g, '');
@@ -47,6 +48,7 @@ export function ExpenseRow({ ctx, expense: e }: { ctx: Ctx; expense: Expense }) 
 /** 経費を足す。内容を書くと、「交通費」が2件あっても見分けられる */
 export function ExpenseAdd({ ctx, eventId }: { ctx: Ctx; eventId: string }) {
   const toast = useToast();
+  const once = useOnce();
   const [form, setForm] = useState<{ category: ExpenseCategory; label: string; amount: string }>({ category: 'booth_fee', label: '', amount: '' });
   return (
     <form
@@ -55,12 +57,14 @@ export function ExpenseAdd({ ctx, eventId }: { ctx: Ctx; eventId: string }) {
         e.preventDefault();
         const v = Number(form.amount);
         if (!Number.isInteger(v) || v <= 0) return toast('金額を入れてください');
+        await once(async () => {
         try {
           await saveExpense(db, ctx, { eventId, category: form.category, label: form.label, planned: v, actual: null });
           setForm({ ...form, label: '', amount: '' });
         } catch (err) {
           toast(err instanceof Error ? err.message : String(err));
         }
+        });
       }}
     >
       <select aria-label="経費の種類" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as ExpenseCategory })}>
