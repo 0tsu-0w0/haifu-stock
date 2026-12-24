@@ -59,6 +59,12 @@ export async function putAndQueue<T extends object>(db: HaifuDB, table: string, 
   });
 }
 
+/** 受け取り位置を最初に戻す(次の同期で、見える行をすべて受け取り直す)。表を渡すと、その表だけ */
+export async function resetCursors(db: HaifuDB, tables?: string[]): Promise<void> {
+  if (tables) await db.meta.bulkDelete(tables.map((t) => `cursor:${t}`));
+  else await db.meta.where('key').startsWith('cursor:').delete();
+}
+
 export async function getMeta<T>(db: HaifuDB, key: string): Promise<T | undefined> {
   return (await db.meta.get(key))?.value as T | undefined;
 }

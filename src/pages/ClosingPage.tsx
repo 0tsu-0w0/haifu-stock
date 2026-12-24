@@ -476,6 +476,28 @@ function SettleStep(props: {
   );
 }
 
+/** 確定したあとで、ほかの端末に送れていない記録が見つかったときの知らせ(F-500) */
+function LateRecords({ data, ctx }: { data: Data; ctx: Ctx }) {
+  const late = useLiveQuery(async () => {
+    const [syncs, devices] = await Promise.all([
+      db.device_syncs.where('circle_id').equals(ctx.circleId).toArray(),
+      db.devices.where('circle_id').equals(ctx.circleId).toArray(),
+    ]);
+    return deviceStatuses({ txns: data.txns, syncs, names: new Map(devices.map((d) => [d.id, d.name])), myDeviceId: ctx.deviceId, now: new Date() })
+      .filter((d) => d.pending > 0 && d.syncedAt !== null && Date.parse(d.syncedAt) > Date.parse(data.closing!.closed_at));
+  }, [data, ctx.circleId, ctx.deviceId]);
+  if (!late?.length) return null;
+  return (
+    <div className="card warn">
+      <b>確定のあとに、送れていない記録が見つかりました</b>
+      {late.map((d) => <div className="rowx" key={d.id}><span>{d.label}</span><span className="k">未送信 {d.pending}件</span></div>)}
+      <p className="note">
+        このイベントの販売なら、いまの集計に入っていません。下の「確定を取り消してやり直す」を押し、その端末で「同期する」を押してもらってから、確定し直してください。
+      </p>
+    </div>
+  );
+}
+
 function DoneView({ data, ctx, onReopened }: { data: Data; ctx: Ctx; onReopened: () => void }) {
   const [trackHome] = usePref('trackHome');
   const c = data.closing!;
@@ -492,6 +514,7 @@ function DoneView({ data, ctx, onReopened }: { data: Data; ctx: Ctx; onReopened:
         <b>{hhmm(c.closed_at)} に終了処理を確定しました</b>
         <span className="note">このイベントの記録はロックされています。</span>
       </div>
+      <LateRecords data={data} ctx={ctx} />
       <div className="metrics">
         <div className="metric"><small>売上(全体)</small><strong className="num">{yen(money.total)}</strong></div>
         <div className="metric"><small>販売部数</small><strong className="num">{c.summary.count}</strong></div>

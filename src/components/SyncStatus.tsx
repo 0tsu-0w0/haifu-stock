@@ -27,7 +27,7 @@ export function SyncStatus() {
         <p className="note">前回の同期では、すべての記録を送り受けできました。</p>
       ) : (
         <>
-          <p className="warnnote">前回の同期で、次の記録は同期できませんでした。ほかの記録(販売など)は同期しています。</p>
+          <p className="warnnote">前回の同期で、次の記録は同期できませんでした。ほかの記録は同期しています。</p>
           <ul className="sync-errors">
             {info.errors.map((e) => (
               <li key={`${e.table}-${e.phase}`}>
@@ -38,6 +38,9 @@ export function SyncStatus() {
                   {e.blockedBy ? `。先に「${label(e.blockedBy)}」を送る必要があります` : ''}
                 </span>
                 {!e.blockedBy && <small className="sync-err-msg">{e.message}</small>}
+                {!!e.rejected && e.message.includes('確定済み') && (
+                  <small className="k">終了処理のあとに届いた記録です。サークル主が終了処理の画面で「確定を取り消してやり直す」を押すと、次の同期で送られます。</small>
+                )}
               </li>
             ))}
           </ul>

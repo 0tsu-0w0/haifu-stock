@@ -1,4 +1,4 @@
-import { getMeta, setMeta, type HaifuDB } from '../db/local';
+import { getMeta, resetCursors, setMeta, type HaifuDB } from '../db/local';
 import type { Ctx } from '../domain/record';
 import { uuidv7 } from '../lib/uuid';
 
@@ -88,6 +88,8 @@ export async function joinWithInvite(db: HaifuDB, backend: AuthBackend, token: s
   await setMeta(db, 'user_id', userId);
   await setMeta(db, 'circle_id', circleId);
   if (!local) await setMeta(db, 'role', 'staff');
+  // 参加すると、前からサーバーにあった行が新しく見えるようになる。続きからでは届かないので、最初から受け取り直す
+  await resetCursors(db);
   return eventId;
 }
 

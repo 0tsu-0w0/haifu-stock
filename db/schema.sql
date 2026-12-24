@@ -43,9 +43,12 @@ create sequence sync_seq;
 -- 共通トリガー関数
 -- ---------------------------------------------------------------------
 
--- 差分同期の番号と更新時刻を振る
+-- 差分同期の番号と更新時刻を振る。
+-- 番号を取ってから確定するまでを1つずつにする。そうしないと、若い番号の行があとから確定することがあり、
+-- その間に受け取った端末は続きの番号から取るので、その行を受け取らないままになる
 create function app.touch_sync() returns trigger language plpgsql set search_path = public as $$
 begin
+  perform pg_advisory_xact_lock(720260001);
   new.server_seq := nextval('sync_seq');
   if tg_op = 'UPDATE' then
     new.updated_at := now();
