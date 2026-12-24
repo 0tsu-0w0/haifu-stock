@@ -362,7 +362,10 @@ export async function loadAnalysis(db: HaifuDB, circleId: string, opts: Forecast
     const y = m.get(id) ?? { qty: 0, amount: 0 };
     m.set(id, { qty: y.qty + qty, amount: y.amount + amount });
   };
+  // 削除したイベント(試しに作ったものなど)の販売は、ほかの集計と同じく数えない
+  const deleted = new Set(events.filter((e) => e.deleted_at).map((e) => e.id));
   for (const [eventId, d] of digests) {
+    if (deleted.has(eventId)) continue;
     year = heldYear.get(eventId) ?? 0;
     for (const [itemId, x] of d.sold) {
       const it = itemById.get(itemId);
@@ -469,8 +472,10 @@ export function decayRates(data: AnalysisData, opts: ForecastOptions): DecayRate
   const ratios: number[] = [];
   for (const h of data.histories.values()) {
     for (let i = 1; i < h.observations.length; i++) {
-      const prev = h.observations[i - 1].demand;
-      if (prev > 0) ratios.push(Math.min(h.observations[i].demand / prev, 2));
+      // 2日開催のあとの1日開催などを「需要が減った」と数えないよう、1日あたりで比べる(Issue #19)
+      const perDay = (o: Observation) => o.demand / Math.max(o.days, 1);
+      const prev = perDay(h.observations[i - 1]);
+      if (prev > 0) ratios.push(Math.min(perDay(h.observations[i]) / prev, 2));
     }
   }
   if (ratios.length === 0) {

@@ -5,6 +5,7 @@ import { db } from '../app/db';
 import { usePref } from '../app/prefs';
 import { useCtx } from '../app/useCtx';
 import { ConfirmButton } from '../components/ConfirmButton';
+import { ExpenseAdd, ExpenseRow } from '../components/Expenses';
 import { EquipmentUse } from '../components/Equipment';
 import { EventNav } from '../components/EventNav';
 import { FloatSuggest } from '../components/FloatSuggest';
@@ -14,14 +15,15 @@ import { NumberField } from '../components/NumberField';
 import { PageHeader } from '../components/PageHeader';
 import { PageTabs } from '../components/PageTabs';
 import { useToast } from '../components/Toast';
-import type { ExpenseCategory, Item } from '../db/types';
+import type { Item } from '../db/types';
 import {
-  EXPENSE_LABEL, copyFloatAndExpenses, deleteEvent, directDelivered, ensureEventType, eventTypes, planFromEvent, prepareEvent, preparedQty, saveEventInfo, saveExpense, saveFloat, saveSortOrder,
+  copyFloatAndExpenses, deleteEvent, directDelivered, ensureEventType, eventTypes, planFromEvent, prepareEvent, preparedQty, saveEventInfo, saveFloat, saveSortOrder,
   type PrepareLine,
 } from '../domain/catalog';
 import { DENOMINATIONS } from '../domain/closing';
 import { DEFAULT_FORECAST, loadAnalysis } from '../domain/analysis';
 import { bringHints } from '../domain/bring';
+import { applyEdit, pruneEdits, type LineEdit, type LineEdits, type SavedLine } from '../domain/prepareEdits';
 import { MAX_DAYS, addDays, daysOf } from '../domain/eventDays';
 import { hasConsignors } from '../domain/consign';
 import { storageStock } from '../domain/stock';
@@ -86,8 +88,8 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
   }, [ctx?.circleId, eventId]);
 
   const [info, setInfo] = useState({ name: '', date: todayIso(), space: '', venue: '', time: '', endTime: '', type: '', newType: '', days: 1 });
-  const [lines, setLines] = useState<Map<string, PrepareLine> | null>(null);
-  const [newExp, setNewExp] = useState<{ category: ExpenseCategory; amount: string }>({ category: 'booth_fee', amount: '' });
+  // まだ反映していない変更(変えた項目だけ)
+  const [edits, setEdits] = useState<LineEdits>(new Map());
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [copyFrom, setCopyFrom] = useState('');
@@ -104,15 +106,15 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
       type: data.event.event_type_id ?? '', newType: '', days: daysOf(data.event),
     });
   }, [data?.event?.id]); // イベントが変わったときだけ入れ直す(編集中の値を上書きしない)
+  // 保存済みの状態。ほかの端末で変わった分も、変えていない項目にはそのまま出る
+  const savedLine = (id: string): SavedLine => {
+    const ei = data?.eventItems.find((e) => e.item_id === id);
+    return { itemId: id, included: !!ei && !ei.removed_at, bring: data?.prepared.get(id) ?? 0, priceOverride: ei?.price_override ?? null, savedOrder: ei?.sort_order };
+  };
+  // 反映し終えた変更は、控えから落とす
   useEffect(() => {
-    if (!data || isNew || lines) return;
-    const m = new Map<string, PrepareLine>();
-    for (const i of data.items) {
-      const ei = data.eventItems.find((e) => e.item_id === i.id);
-      m.set(i.id, { itemId: i.id, included: !!ei && !ei.removed_at, bring: data.prepared.get(i.id) ?? 0, priceOverride: ei?.price_override ?? null });
-    }
-    setLines(m);
-  }, [data, isNew, lines]);
+    if (data) setEdits((m) => pruneEdits(m, savedLine));
+  }, [data]);
 
   const ordered = useMemo(() => {
     if (!data) return [];
@@ -169,9 +171,9 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
     try {
       const plan = await planFromEvent(db, fromId);
       if (plan.length === 0) return toast('そのイベントには持ち込む品目がありません');
-      setLines((m) => {
-        const n = new Map(m ?? []);
-        for (const l of plan) n.set(l.itemId, l);
+      setEdits((m) => {
+        const n = new Map(m);
+        for (const { itemId, ...l } of plan) n.set(itemId, l);
         return n;
       });
       const r = await copyFloatAndExpenses(db, ctx!, fromId, eventId!);
@@ -182,11 +184,11 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
     }
   }
 
-  const setLine = (id: string, patch: Partial<PrepareLine>) =>
-    setLines((m) => new Map(m ?? []).set(id, { ...(m?.get(id) ?? lineOf(id)), ...patch }));
+  const setLine = (id: string, patch: LineEdit) =>
+    setEdits((m) => pruneEdits(new Map(m).set(id, { ...m.get(id), ...patch }), savedLine));
 
   async function applyBring() {
-    if (!lines || !home) return;
+    if (!home) return;
     setBusy(true);
     try {
       const list = ordered.map((i) => lineOf(i.id)).filter((l) => (l.included || data!.eventItems.some((e) => e.item_id === l.itemId)))
@@ -201,13 +203,7 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
     }
   }
 
-  // フォームでまだ触っていない品目(あとから増えた品目も含む)は、保存済みの状態をそのまま使う
-  const lineOf = (id: string): PrepareLine => {
-    const l = lines?.get(id);
-    if (l) return l;
-    const ei = data.eventItems.find((e) => e.item_id === id);
-    return { itemId: id, included: !!ei && !ei.removed_at, bring: data.prepared.get(id) ?? 0, priceOverride: ei?.price_override ?? null };
-  };
+  const lineOf = (id: string): PrepareLine => applyEdit(savedLine(id), edits.get(id));
 
   // レジに並んでいる品目(反映済みのもの)の並び順
   const regOrder = data.eventItems.filter((e) => !e.removed_at).sort((a, b) => a.sort_order - b.sort_order).map((e) => e.item_id);
@@ -240,15 +236,15 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
   };
   const hinted = ordered.filter((i) => lineOf(i.id).included && i.kind !== 'set' && hintFor(i.id) && lineOf(i.id).bring !== hintFor(i.id)!.qty);
   function applyAllHints() {
-    setLines((m) => {
-      const n = new Map(m ?? []);
-      for (const i of hinted) n.set(i.id, { ...lineOf(i.id), bring: hintFor(i.id)!.qty });
+    setEdits((m) => {
+      const n = new Map(m);
+      for (const i of hinted) n.set(i.id, { ...n.get(i.id), bring: hintFor(i.id)!.qty });
       return n;
     });
     toast(`${hinted.length}品目に目安を入れました。「持ち込みを反映する」を押すまで在庫は動きません`);
   }
 
-  const changedCount = !lines ? 0 : ordered.filter((i) => {
+  const changedCount = ordered.filter((i) => {
     const l = lineOf(i.id);
     const ei = data.eventItems.find((e) => e.item_id === i.id);
     return l && ((l.included !== (!!ei && !ei.removed_at)) || (l.included && i.kind !== 'set' && l.bring !== (data.prepared.get(i.id) ?? 0))
@@ -370,11 +366,11 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
     <main className="page" ref={page}>
       <PageHeader
         title={isNew ? 'イベントを作る' : 'イベントの準備'} sub={isNew ? undefined : data.event?.name}
-        below={!isNew && lines ? (
+        below={!isNew ? (
           <PageTabs tabs={tabs} current={tab} onSelect={showTab} label="準備の内容" />
         ) : undefined}
       />
-      {locked && <p className="note">このイベントは終了処理を確定済みです。準備の内容は変えられません。</p>}
+      {locked && <p className="note">このイベントは終了処理を確定済みです。変えられるのは、経費と基本の内容だけです。</p>}
 
       <form hidden={tab !== 'info'} className="card form" onSubmit={(e) => { e.preventDefault(); void saveInfo(); }}>
         <label htmlFor="ev-name">イベント名</label>
@@ -434,7 +430,7 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
         <button className="btn primary">{isNew ? '作って準備に進む' : '保存する'}</button>
       </form>
 
-      {!isNew && lines && (
+      {!isNew && (
         <>
           <section className="prep-panel" hidden={tab !== 'items'} aria-label="持ち込む品目">
           {copyCard && (savedIn.size === 0
@@ -476,7 +472,6 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
           {!locked && home && (
             <NewItemForEvent
               ctx={ctx} eventId={eventId!} storageId={home.id} storageName={home.name} owners={data.owners.filter((o) => !o.archived_at)}
-              onCreated={(id, bring) => setLines((m) => new Map(m ?? []).set(id, { itemId: id, included: true, bring, priceOverride: null }))}
             />
           )}
           {trackHome ? <p className="note">反映すると、{hasConsignors(data.owners) ? <>自分の品目は{home?.name ?? '自宅'}からイベントへ、受託品は預かりとして</> : <>{home?.name ?? '自宅'}からイベントへ</>}在庫が動きます。あとで数を変えると、差の分だけ動きます。</p>
@@ -533,40 +528,10 @@ function PrepareForm({ eventId }: { eventId: string | undefined }) {
           <div className="card">
             {shownExpenses.length > 0 && <div className="rowx"><b>経費の合計</b><strong className="num">{yen(expenseTotal)}</strong></div>}
             {shownExpenses.length === 0 && <span className="k">まだありません。出展費や交通費を入れると、収支と損益分岐に使います。</span>}
-            {shownExpenses.map((e) => (
-              <div className="rowx" key={e.id}>
-                <span>{e.label}{e.equipment_id && <small className="k"> 備品</small>}</span>
-                <span className="exp-amount">
-                  <input
-                    className="price-in" inputMode="numeric" aria-label={`${e.label}の金額`} disabled={locked}
-                    defaultValue={e.actual_amount ?? e.planned_amount ?? ''}
-                    onBlur={(ev) => {
-                      const v = ev.target.value === '' ? 0 : Number(ev.target.value.replace(/\D/g, ''));
-                      void saveExpense(db, ctx, { id: e.id, eventId: eventId!, category: e.category, label: e.label ?? undefined, planned: v ? e.planned_amount : 0, actual: v })
-                        .then(() => toast(v ? '経費を保存しました' : '経費を消しました'));
-                    }}
-                  />
-                  <small className="k">円</small>
-                </span>
-              </div>
-            ))}
-            <form
-              className="exp-add"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const v = Number(newExp.amount);
-                if (!newExp.amount || !Number.isInteger(v) || v <= 0) return toast('金額を入れてください');
-                await saveExpense(db, ctx, { eventId: eventId!, category: newExp.category, planned: v, actual: null });
-                setNewExp({ ...newExp, amount: '' });
-              }}
-            >
-              <select aria-label="経費の種類" value={newExp.category} onChange={(e) => setNewExp({ ...newExp, category: e.target.value as ExpenseCategory })}>
-                {(Object.keys(EXPENSE_LABEL) as ExpenseCategory[]).map((k) => <option key={k} value={k}>{EXPENSE_LABEL[k]}</option>)}
-              </select>
-              <input className="price-in" inputMode="numeric" aria-label="金額" placeholder="7000" value={newExp.amount} onChange={(e) => setNewExp({ ...newExp, amount: e.target.value.replace(/\D/g, '') })} />
-              <button className="sbtn" disabled={locked}>追加</button>
-            </form>
+            {shownExpenses.map((e) => <ExpenseRow key={e.id} ctx={ctx} expense={e} />)}
+            <ExpenseAdd ctx={ctx} eventId={eventId!} />
             <EquipmentUse ctx={ctx} eventId={eventId!} locked={locked} />
+            {locked && <p className="note">あとから分かった経費は、終了処理を確定したあとでも直せます。収支とレポートはすぐ計算し直します。</p>}
             <p className="note">金額を空にすると、その経費を消します。備品(設定で登録)は、買った金額を使う回数で割った分を入れます。印刷費は品目の「刷り記録」に入れます(売れた分が原価として収支に入るので、ここには入れません)。</p>
           </div>
           </section>

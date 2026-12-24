@@ -16,7 +16,6 @@ export function NewItemForEvent(props: {
   storageId: string;
   storageName: string;
   owners: Owner[];
-  onCreated: (itemId: string, bring: number) => void;
 }) {
   const { ctx, eventId, storageId, storageName, owners } = props;
   const toast = useToast();
@@ -51,7 +50,6 @@ export function NewItemForEvent(props: {
         print: own && f.printQty ? { qty: Number(f.printQty), totalCost: Number(f.printCost || 0) } : null,
         bring: Number(f.bring),
       }, { storageId });
-      props.onCreated(item.id, Number(f.bring));
       toast(`${item.name} を登録して、持ち込みに加えました`);
       setF({ ...empty, ownerId: f.ownerId === NEW_OWNER ? item.owner_id : f.ownerId });
       setOpen(false);

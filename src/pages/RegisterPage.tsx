@@ -14,6 +14,7 @@ import type { Item, PaymentMethod, Txn } from '../db/types';
 import { endBreak, openBreak, startBreak } from '../domain/breaks';
 import { GIVE_LABEL, describeTxn } from '../domain/history';
 import { sellable } from '../domain/cart';
+import { lastActiveTxn } from '../domain/ledger';
 import { correctSale, recordGiveaway, recordSale, voidTransaction } from '../domain/record';
 import { handReservation } from '../domain/reservations';
 import { profitTimeline } from '../domain/report';
@@ -124,6 +125,11 @@ export function RegisterPage() {
     const t = setTimeout(() => setArmed(null), ARM_MS);
     return () => clearTimeout(t);
   }, [armed]);
+  // 取り消しは、この端末で最後に記録したものが対象(ほかの端末の販売を、うっかり取り消さないように)。ほかの端末の分は履歴から取り消す
+  const last = useMemo(() => (data && ctx ? lastActiveTxn(data.txns, ctx.deviceId) : undefined), [data, ctx]);
+  // 「もう一度押すと取り消し」の間に対象が変わったら、押し直してもらう
+  const lastId = last?.id;
+  useEffect(() => setArmed((a) => (a === 'undo' ? null : a)), [lastId]);
   // 決済できたことを、品目の上に大きく出す(合計とお釣り)。次の品目をタップしたら消す
   const [flash, setFlash] = useState<Flash | null>(null);
   useEffect(() => {
@@ -186,7 +192,7 @@ export function RegisterPage() {
     );
   }
 
-  const { event, eventItems, itemById, ownerById, summary, totals, float, last, linesByTxn, priceOf, closing, held } = data;
+  const { event, eventItems, itemById, ownerById, summary, totals, float, linesByTxn, priceOf, closing, held } = data;
   const locked = !!closing;
   const inCart = (id: string) => cart?.get(id) ?? 0;
   const original = replaces ? data.txns.find((t) => t.id === replaces) : undefined;
@@ -531,7 +537,7 @@ export function RegisterPage() {
             className={`fbtn${armed === 'undo' ? ' armed' : ''}`}
             onClick={async () => {
               if (guard()) return;
-              if (!last) return toast('取り消す記録がありません');
+              if (!last) return toast(data.txns.length ? 'この端末で取り消せる記録がありません。ほかの端末の記録は「履歴」から取り消せます' : '取り消す記録がありません');
               if (armed !== 'undo') return setArmed('undo');
               setArmed(null);
               try {

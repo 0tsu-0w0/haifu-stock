@@ -285,6 +285,7 @@ select { height: 44px; border-radius: 8px; border: 1px solid var(--line-2); back
 .check small { display: block; }
 .price-in { width: 96px; height: 40px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); text-align: right; font: 500 16px var(--f-num); padding: 0 8px; }
 .exp-amount { display: flex; align-items: center; gap: 4px; }
+.exp-add .exp-label { grid-column: 1 / -1; order: 1; height: 44px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; padding: 0 10px; min-width: 0; }
 .exp-add { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding-top: 6px; border-top: 1px solid var(--line); }
 .add-item { border-style: dashed; color: var(--accent); }
 

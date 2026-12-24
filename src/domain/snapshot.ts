@@ -1,6 +1,6 @@
 import type { HaifuDB } from '../db/local';
-import type { EventClosing, Item, Txn } from '../db/types';
-import { eventItemSummary, lastActiveTxn, salesTotals } from './ledger';
+import type { EventClosing, Item } from '../db/types';
+import { eventItemSummary, salesTotals } from './ledger';
 import { heldByItem } from './reservations';
 
 // 1つのイベントに関わるデータをまとめて読み、集計する。レジと終了処理とテストで同じものを使う
@@ -63,6 +63,5 @@ export function deriveEvent(s: EventSnapshot) {
     held: heldByItem(s.reservations, s.txns),
     float: sumCash('float'),
     counted: sumCash('close'),
-    last: lastActiveTxn(s.txns) as Txn | undefined,
   };
 }

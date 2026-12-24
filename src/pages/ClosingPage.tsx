@@ -512,9 +512,9 @@ function DoneView({ data, ctx, onReopened }: { data: Data; ctx: Ctx; onReopened:
   const [fallback, setFallback] = useState<{ owner: string; text: string } | null>(null);
   // いまの記録と持ち主で計算し直す(F-709)。持ち主を付け替えると、確定したときの値から変わる
   const money = useMemo(() => moneyAfterClosing(data), [data]);
-  const stale = money.total !== c.summary.sales || money.profit !== c.summary.profit
-    || money.settlements.length !== c.summary.payouts.length
+  const payoutChanged = money.settlements.length !== c.summary.payouts.length
     || money.settlements.some((x) => c.summary.payouts.find((p) => p.owner_id === x.ownerId)?.amount !== x.payout);
+  const stale = money.total !== c.summary.sales || money.profit !== c.summary.profit || payoutChanged;
   return (
     <>
       <div className="card good">
@@ -540,10 +540,10 @@ function DoneView({ data, ctx, onReopened }: { data: Data; ctx: Ctx; onReopened:
         <div className="card warn">
           <b>確定したときから集計が変わっています</b>
           <p className="note">
-            品目の持ち主の付け替えなどで、いまの記録から計算し直した値を出しています。
+            経費や刷り記録を直した、品目の持ち主を付け替えたなどで、いまの記録から計算し直した値を出しています。
             確定したときは 売上 {yen(c.summary.sales)}・収支 {c.summary.profit >= 0 ? '+' : ''}{yen(c.summary.profit)}
             {c.summary.payouts.length > 0 && `・お支払い ${c.summary.payouts.map((p) => `${p.name} ${yen(p.amount)}`).join('、')}`} でした。
-            受託先にすでに精算書を送っていた場合は、下から送り直してください。
+            {payoutChanged && '受託先にすでに精算書を送っていた場合は、下から送り直してください。'}
           </p>
         </div>
       )}
@@ -586,6 +586,7 @@ function DoneView({ data, ctx, onReopened }: { data: Data; ctx: Ctx; onReopened:
       </div>}
       {trackHome && <p className="lead">自分の分の残りは「{data.storages.find((l) => l.id === c.return_location_id)?.name ?? '戻し先'}」に戻しました。</p>}
       <Link className="btn center" to={`/events/${data.event.id}/report`}>このイベントのレポートを見る</Link>
+      <Link className="sub-link" to={`/events/${data.event.id}/prepare?tab=expenses`}>あとから分かった経費を入れる・直す</Link>
       <Link className="sub-link" to={`/analysis?tab=event&event=${data.event.id}`}>このイベントの損益分岐のグラフを見る</Link>
       <ReopenCard ctx={ctx} eventId={data.event.id} onReopened={onReopened} />
     </>

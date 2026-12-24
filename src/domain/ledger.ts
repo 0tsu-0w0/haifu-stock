@@ -132,11 +132,11 @@ export function salesTotals(args: { txns: Txn[]; lines: TxnLine[]; items: Item[]
   return { amount, count, byOwner, cash };
 }
 
-/** 直近の、まだ取り消されていない取引(取り消しボタンの対象) */
-export function lastActiveTxn(txns: Txn[]): Txn | undefined {
+/** 直近の、まだ取り消されていない取引(取り消しボタンの対象)。deviceId を渡すと、その端末で記録したものだけ */
+export function lastActiveTxn(txns: Txn[], deviceId?: string): Txn | undefined {
   const active = activeTxnIds(txns);
   return txns
-    .filter((t) => active.has(t.id))
+    .filter((t) => active.has(t.id) && (deviceId === undefined || t.device_id === deviceId))
     .reduce<Txn | undefined>((a, t) => (!a || t.recorded_at >= a.recorded_at ? t : a), undefined);
 }
 
