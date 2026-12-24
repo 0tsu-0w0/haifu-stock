@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { TABLE_BY_NAME } from '../../db/tables';
-import type { Remote, Row } from '../../sync/engine';
+import { NetworkError, type Remote, type Row } from '../../sync/engine';
 
 /** Supabase の無料プランでプロジェクトが一時停止しているとき、サーバーは HTTP 540 を返す(Issue #18) */
 export const PAUSED_STATUS = 540;
@@ -14,6 +14,8 @@ function isMissingTable(res: { error: unknown; status: number }): boolean {
 
 /** 応答がエラーなら投げる。一時停止は、理由が分かる言葉にする */
 function check(res: { error: unknown; status: number }): void {
+  // 応答が返ってこなかった(電波がない・時間切れ)とき、ライブラリは status 0 を返す
+  if (res.error && res.status === 0) throw new NetworkError();
   if (res.status === PAUSED_STATUS) throw new Error(PAUSED_MESSAGE);
   if (res.error) throw res.error;
 }
@@ -42,7 +44,7 @@ export class SupabaseRemote implements Remote {
 
   async heads(): Promise<Record<string, number> | null> {
     const { data, error, status } = await this.client.rpc('sync_heads');
-    if (status === PAUSED_STATUS) throw new Error(PAUSED_MESSAGE);
+    if (status === PAUSED_STATUS || status === 0) check({ error, status });
     // サーバーにまだ関数がないとき(古いサーバー)は、全部の表を見に行く
     if (error) return null;
     return data as Record<string, number>;

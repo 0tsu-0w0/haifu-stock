@@ -1,6 +1,7 @@
 import type { HaifuDB } from '../db/local';
 import { outboxKey } from '../db/tables';
-import type { Movement, Txn, TxnLine } from '../db/types';
+import type { EventBreak, Movement, Reservation, Txn, TxnLine } from '../db/types';
+import { assertOpen } from '../domain/closing';
 
 // 通信できないままの統合(F-1006)。端末の記録をファイルにして、別の端末で取り込む
 
@@ -13,7 +14,13 @@ export interface LedgerFile {
   transactions: Txn[];
   transaction_lines: TxnLine[];
   stock_movements: Movement[];
+  /** 取り置きと休憩(前の版のファイルにはない) */
+  reservations?: Reservation[];
+  event_breaks?: EventBreak[];
 }
+
+/** 台帳と違って書き換わる表。新しいほうを残す */
+const EDITABLE = ['reservations', 'event_breaks'] as const;
 
 /** そのイベントで、この端末が記録した台帳を書き出す */
 export async function exportLedger(db: HaifuDB, eventId: string, deviceId: string): Promise<LedgerFile> {
@@ -26,6 +33,8 @@ export async function exportLedger(db: HaifuDB, eventId: string, deviceId: strin
   return {
     format: 'haifu-stock/ledger', version: 1, event_id: eventId, device_id: deviceId,
     exported_at: new Date().toISOString(), transactions, transaction_lines, stock_movements,
+    reservations: await db.reservations.where('event_id').equals(eventId).toArray(),
+    event_breaks: await db.event_breaks.where('event_id').equals(eventId).toArray(),
   };
 }
 
@@ -48,7 +57,9 @@ export async function importLedger(db: HaifuDB, file: LedgerFile): Promise<numbe
     stock_movements: (file.stock_movements ?? []).filter((m) => ok(m) && m.event_id === ev.id),
   };
   let added = 0;
-  await db.transaction('rw', ['transactions', 'transaction_lines', 'stock_movements', 'outbox'], async () => {
+  await db.transaction('rw', ['transactions', 'transaction_lines', 'stock_movements', ...EDITABLE, 'event_closings', 'outbox'], async () => {
+    // 確定済みの集計は変えない(サーバーも受け付けない)
+    await assertOpen(db, ev.id);
     const parts: [string, { id: string }[]][] = [
       ['transactions', file.transactions], ['transaction_lines', file.transaction_lines], ['stock_movements', file.stock_movements],
     ];
@@ -62,6 +73,17 @@ export async function importLedger(db: HaifuDB, file: LedgerFile): Promise<numbe
         table, key: outboxKey(table, r as unknown as Record<string, unknown>), queued_at: new Date().toISOString(),
       })));
       if (table === 'transactions') added = fresh.length;
+    }
+    // 取り置きを渡した記録が届かないと、売ったのに取り置きが残り、売れる部数が少なく見える
+    for (const table of EDITABLE) {
+      const rows = ((file[table] ?? []) as (Reservation | EventBreak)[]).filter((r) => ok(r) && r.event_id === ev.id && !!r.id);
+      const cur = (await db.table(table).bulkGet(rows.map((r) => r.id))) as (Reservation | EventBreak | undefined)[];
+      const newer = rows.filter((r, i) => !cur[i] || r.client_updated_at > cur[i]!.client_updated_at);
+      await db.table(table).bulkPut(newer);
+      await db.outbox.bulkAdd(newer.map((r) => ({
+        table, key: outboxKey(table, r as unknown as Record<string, unknown>), queued_at: new Date().toISOString(),
+      })));
+      added += newer.length;
     }
   });
   return added;

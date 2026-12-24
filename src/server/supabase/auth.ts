@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AuthBackend, CircleChoice, InviteRow } from '../../auth/account';
+import { readSession } from './session';
 
 // Supabase Auth を使った実装。エラーは画面にそのまま出せる日本語に置き換える
 
@@ -62,8 +63,8 @@ export class SupabaseAuthBackend implements AuthBackend {
   }
 
   async currentUserId(): Promise<string | null> {
-    const { data } = await (await this.client()).auth.getSession();
-    return data.session?.user.id ?? null;
+    // 電波がなくて確かめられないだけのときに null を返すと、別の人として参加し直してしまう
+    return readSession(await (await this.client()).auth.getSession())?.userId ?? null;
   }
 
   async ownedCircles(userId: string): Promise<CircleChoice[]> {

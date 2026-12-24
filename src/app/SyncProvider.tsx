@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { getMeta } from '../db/local';
 import { TABLE_BY_NAME } from '../db/tables';
 import { reportDeviceSync } from '../sync/deviceSync';
-import { syncOnce, type TableError } from '../sync/engine';
+import { NetworkError, syncOnce, type TableError } from '../sync/engine';
 import { server } from '../server';
 import { useAuth } from './AuthProvider';
 import { db } from './db';
@@ -35,7 +35,7 @@ const AFTER_WRITE_MS = 1_500;
 
 export function SyncProvider({ children }: { children: ReactNode }) {
   const pending = useLiveQuery(() => db.outbox.count(), [], 0);
-  const [state, setState] = useState<SyncState>(server ? { kind: 'signed-out' } : { kind: 'local' });
+  const [state, setState] = useState<SyncState>(!server ? { kind: 'local' } : server.storedSession() ? { kind: 'syncing' } : { kind: 'signed-out' });
   const failedTables = state.kind === 'partial' ? state.failed.filter((f) => f.phase === 'push').map((f) => f.table) : [];
   const stuck = useLiveQuery(
     () => (failedTables.length ? db.outbox.where('table').anyOf(failedTables).count() : 0),
@@ -48,16 +48,22 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   const syncNow = useCallback(async (): Promise<string> => {
     if (!server) return '同期先が設定されていません。記録はこの端末に保存されています';
-    if (!(await server.getSession())) {
+    const offline = () => {
+      setState({ kind: 'offline' });
+      return new NetworkError().message;
+    };
+    // 電波がないと分かっているときは、サーバーに確かめに行かない
+    if (!navigator.onLine) {
+      if (server.storedSession()) return offline();
       setState({ kind: 'signed-out' });
       return 'ログインすると同期できます';
     }
-    if (!navigator.onLine) {
-      setState({ kind: 'offline' });
-      return '通信できません。記録はこの端末に保存されています';
-    }
-    setState({ kind: 'syncing' });
     try {
+      if (!(await server.getSession())) {
+        setState({ kind: 'signed-out' });
+        return 'ログインすると同期できます';
+      }
+      setState({ kind: 'syncing' });
       const remote = await server.remote();
       const r = await syncOnce(db, remote);
       // 終了処理でほかの端末から見えるよう、この端末の最後の同期を知らせる(F-500)
@@ -72,6 +78,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       setState({ kind: 'idle', lastSyncedAt });
       return r.pushed ? `${r.pushed}件を送信しました` : '同期しました';
     } catch (e) {
+      if (e instanceof NetworkError) {
+        // つながったら早めに送れるよう、間隔は延ばしすぎない
+        quiet.current = Math.min(quiet.current, 1);
+        return offline();
+      }
       const message = e instanceof Error ? e.message : String(e);
       setState({ kind: 'error', message });
       return `同期できませんでした: ${message}`;

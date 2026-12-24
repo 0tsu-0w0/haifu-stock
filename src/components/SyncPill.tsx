@@ -21,10 +21,10 @@ export function SyncPill() {
     label = '端末に保存';
     tone = 'muted';
   } else if (state.kind === 'offline') {
-    label = pending > 0 ? `オフライン・あとで送る ${pending}件` : 'オフライン';
+    label = pending > 0 ? `通信待ち・未送信 ${pending}件` : '通信待ち';
     tone = 'wait';
   } else if (state.kind === 'syncing') {
-    label = '同期中';
+    label = pending > 0 ? `送信中 ${pending}件` : '同期中';
     tone = 'muted';
   } else if (pending > 0) {
     label = `未送信 ${pending}件`;

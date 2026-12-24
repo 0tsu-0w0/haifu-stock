@@ -21,8 +21,10 @@ export interface ServerBackend {
   readonly auth: AuthBackend;
   /** 同期の相手 */
   remote(): Promise<Remote>;
-  /** いまのログイン。していなければ null */
+  /** いまのログイン。していなければ null。電波がなくて確かめられないときは NetworkError を投げる */
   getSession(): Promise<AuthSession | null>;
+  /** 端末に残っているログイン(サーバーには確かめない)。電波がないときの表示に使う */
+  storedSession(): AuthSession | null;
   /** ログイン・ログアウトしたら呼ばれる。戻り値で止める */
   onSessionChange(cb: (s: AuthSession | null) => void): () => void;
   signOut(): Promise<void>;

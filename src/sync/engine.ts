@@ -19,6 +19,17 @@ export interface Remote {
   heads?(): Promise<Record<string, number> | null>;
 }
 
+/**
+ * サーバーに届かなかった(電波がない・弱い・応答がない)。
+ * 表やデータのせいではないので、ほかの表を試さずに同期をやめ、つながるのを待つ
+ */
+export class NetworkError extends Error {
+  constructor() {
+    super('通信できません。記録はこの端末に保存されていて、つながったら自動で送ります');
+    this.name = 'NetworkError';
+  }
+}
+
 /** 同期できなかった表 */
 export interface TableError {
   table: string;
@@ -39,6 +50,8 @@ export interface SyncResult {
 }
 
 const PULL_LIMIT = 500;
+/** 1回に送る行数。電波が弱くても、送れたところまでが残るように分ける */
+const PUSH_LIMIT = 200;
 export const SYNC_ERRORS_KEY = 'sync_errors';
 
 function stripServerColumns(row: Row): Row {
@@ -82,8 +95,9 @@ async function pushIsolating(
   remote: Remote, table: string, rows: { key: string; row: Row }[], limit: number,
   sent: Set<string>, rejected: Map<string, string>,
 ): Promise<void> {
-  let left = limit;
-  const queue = rows.length > 0 ? [rows] : [];
+  const queue: (typeof rows)[] = [];
+  for (let i = 0; i < rows.length; i += PUSH_LIMIT) queue.push(rows.slice(i, i + PUSH_LIMIT));
+  let left = limit + queue.length;
   while (queue.length > 0 && left > 0) {
     const part = queue.shift()!;
     left--;
@@ -130,6 +144,7 @@ export async function pushOutbox(db: HaifuDB, remote: Remote): Promise<{ pushed:
       await db.outbox.bulkDelete(entries.filter((e) => e.table === 'event_closings' && reopenKeys.has(e.key)).map((e) => e.seq!));
       pushed += rows.length;
     } catch (e) {
+      if (e instanceof NetworkError) throw e;
       // やり直しが届かないと、そのイベントの販売の記録も受け付けられないので、台帳は送らずに待つ
       failed.push({ table: 'event_closings', phase: 'push', message: messageOf(e) });
       broken.add('event_closings');
@@ -169,6 +184,7 @@ export async function pushOutbox(db: HaifuDB, remote: Remote): Promise<{ pushed:
     pushed += sent.size - gone;
     const still = [...new Set([...[...known].filter((k) => keys.includes(k)), ...rejected.keys()])].filter((k) => !sent.has(k));
     if (still.length > 0 || known.size > 0) await setMeta(db, rejectedKey(spec.name), still);
+    if (error instanceof NetworkError) throw error;
     if (error !== undefined) {
       failed.push({ table: spec.name, phase: 'push', message: messageOf(error) });
       broken.add(spec.name);
@@ -198,7 +214,8 @@ export async function pullChanges(db: HaifuDB, remote: Remote): Promise<{ pulled
     try {
       heads = await remote.heads();
       requests++;
-    } catch {
+    } catch (e) {
+      if (e instanceof NetworkError) throw e;
       heads = null; // 調べられなければ、これまでどおり全部の表を見に行く
     }
   }
@@ -226,6 +243,7 @@ export async function pullChanges(db: HaifuDB, remote: Remote): Promise<{ pulled
         if (rows.length < PULL_LIMIT) break;
       }
     } catch (e) {
+      if (e instanceof NetworkError) throw e; // 受け取ったところまでは、位置を覚えてある
       // 受け取りは表どうしの順番に頼らないので、ほかの表は続ける。続きは次の同期で、覚えている位置から取る
       failed.push({ table: spec.name, phase: 'pull', message: messageOf(e) });
     }

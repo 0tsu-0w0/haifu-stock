@@ -1,18 +1,16 @@
-import type { Session } from '@supabase/supabase-js';
-import type { AuthSession, ServerBackend } from '../types';
+import type { ServerBackend } from '../types';
 import { SupabaseAuthBackend } from './auth';
-import { authCodeInUrl, getSupabase, supabaseConfig } from './client';
+import { authCodeInUrl, getSupabase, sessionStorageKey, supabaseConfig } from './client';
 import { SupabaseRemote } from './remote';
+import { readSession, storedSession, toSession } from './session';
 
 // Supabase を同期先にする。Supabase のライブラリを使うのは src/server/supabase の中だけ
-
-const toSession = (s: Session | null): AuthSession | null =>
-  s ? { userId: s.user.id, email: s.user.email ?? null, anonymous: !!s.user.is_anonymous } : null;
 
 /** 設定(VITE_SUPABASE_URL と VITE_SUPABASE_ANON_KEY)がなければ null */
 export function createSupabaseServer(): ServerBackend | null {
   if (!supabaseConfig) return null;
   const client = () => getSupabase()!;
+  const stored = () => storedSession(localStorage, sessionStorageKey(supabaseConfig!.url));
   let remote: SupabaseRemote | null = null;
   return {
     name: 'Supabase',
@@ -23,15 +21,15 @@ export function createSupabaseServer(): ServerBackend | null {
       return remote;
     },
     async getSession() {
-      const { data } = await (await client()).auth.getSession();
-      return toSession(data.session);
+      return readSession(await (await client()).auth.getSession());
     },
+    storedSession: stored,
     onSessionChange(cb) {
       let stop = false;
       let unsubscribe = () => {};
       void client().then((c) => {
         if (stop) return;
-        const { data } = c.auth.onAuthStateChange((_event, s) => cb(toSession(s)));
+        const { data } = c.auth.onAuthStateChange((event, s) => cb(toSession(s) ?? (event === 'SIGNED_OUT' ? null : stored())));
         unsubscribe = () => data.subscription.unsubscribe();
       }, () => {});
       return () => {

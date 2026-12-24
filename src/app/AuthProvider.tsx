@@ -23,11 +23,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!server) return;
     let stop = false;
-    // ライブラリを読み込めなかったら、ログインしていないものとして端末の中だけで動く
-    void server.getSession().then((s) => !stop && setSession(s), () => !stop && setSession(null));
+    // 電波がなくて確かめられないときは、端末に残っているログインのまま続ける(ログアウトしたように見せない)
+    void server.getSession().then((s) => !stop && setSession(s), () => !stop && setSession(server!.storedSession()));
+    // 応答が遅いときは、確かめ終わるのを待たずに、端末に残っているログインを出しておく
+    const slow = setTimeout(() => setSession((cur) => (cur === undefined ? server!.storedSession() ?? undefined : cur)), 3000);
     const unsubscribe = server.onSessionChange((s) => setSession(s));
     return () => {
       stop = true;
+      clearTimeout(slow);
       unsubscribe();
     };
   }, []);

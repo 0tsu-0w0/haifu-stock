@@ -19,7 +19,7 @@ import { deviceStatuses } from '../domain/devices';
 import { historyRows } from '../domain/history';
 import { methodOf } from '../domain/payment';
 import { paymentBreakdown } from '../domain/report';
-import { exportLedger, importLedger } from '../sync/file';
+import { exportLedger, importLedger, type LedgerFile } from '../sync/file';
 import { hhmm, yen } from '../lib/format';
 import { useEventData } from './useEventData';
 import { eventHasConsignment } from '../domain/consign';
@@ -204,7 +204,14 @@ function SyncStep({ data, ctx }: { data: Data; ctx: Ctx }) {
             e.target.value = '';
             if (!f) return;
             try {
-              const n = await importLedger(db, JSON.parse(await f.text()));
+              const text = await f.text();
+              let file: LedgerFile;
+              try {
+                file = JSON.parse(text);
+              } catch {
+                throw new Error('このファイルは読み込めません。「記録をファイルで送る」で作ったファイルを選んでください');
+              }
+              const n = await importLedger(db, file);
               toast(n ? `${n}件を取り込みました` : '取り込み済みです。重複はありません');
             } catch (err) {
               toast(err instanceof Error ? err.message : 'このファイルは読み込めません');
