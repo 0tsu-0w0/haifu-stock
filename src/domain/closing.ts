@@ -1,7 +1,8 @@
 import { putAndQueue, type HaifuDB } from '../db/local';
 import type {
-  CashCount, ClosingCount, ClosingSummary, ConsignmentSettlement, CountHandling, EventClosing, Item, Movement, Txn,
+  CashCount, ClosingCount, ClosingSummary, ConsignmentSettlement, CountHandling, EventClosing, Item, Movement, PaymentMethod, Txn,
 } from '../db/types';
+import { hhmm } from '../lib/format';
 import { uuidv7 } from '../lib/uuid';
 import { activeTxnIds, lineAmount } from './ledger';
 import { moveStock, recordGiveaway, recordSale, type Ctx } from './record';
@@ -148,7 +149,14 @@ export function moneyAfterClosing(s: EventSnapshot): Money {
 }
 
 /** 現金の差異から考えられる原因(F-503) */
-export function cashDiffHints(diff: number, items: Item[], rows: CountRow[]): string[] {
+export function cashDiffHints(
+  diff: number,
+  /** このイベントの品目と、イベントでの価格 */
+  items: { name: string; price: number }[],
+  rows: Pick<CountRow, 'handling' | 'diff'>[],
+  /** 記録した販売。支払い方法の選び間違いを探すのに使う */
+  sales: { at: string; label: string; amount: number; method: PaymentMethod }[] = [],
+): string[] {
   if (diff === 0) return [];
   const ad = Math.abs(diff);
   const hit = items.filter((i) => i.price === ad).map((i) => i.name).join('・');
@@ -157,6 +165,14 @@ export function cashDiffHints(diff: number, items: Item[], rows: CountRow[]): st
     out.push(`記録していない販売がある${hit ? `(${hit} 1部分の金額です)` : ''}`, 'お釣りの渡し忘れ');
   } else {
     out.push('お釣りの渡しすぎ', `記録のしすぎ・取り消し忘れ${hit ? `(${hit} 1部分の金額です)` : ''}`);
+  }
+  // 支払い方法の選び間違い。キャッシュレスを1件も使っていなければ、現金のほうは疑わない
+  if (diff > 0 || sales.some((x) => x.method !== 'cash')) {
+    const wrong = sales.filter((x) => x.amount === ad && (x.method === 'cash') === diff < 0);
+    if (wrong.length > 0) {
+      const list = wrong.slice(0, 3).map((x) => `${hhmm(x.at)} ${x.label}`).join('、');
+      out.push(`支払い方法の選び間違い(${list}${wrong.length > 3 ? ' など' : ''}は、${diff < 0 ? '現金でない' : '現金の'}支払いだったかもしれません)`);
+    }
   }
   if (ad % 1000 === 0) out.push('お札の数え間違い(1000円単位の差)');
   if (rows.some((r) => r.handling === 'keep' && r.diff < 0)) out.push('残数確認で「そのまま」にした品目の打ち漏れ');

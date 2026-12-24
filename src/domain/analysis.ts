@@ -1,6 +1,6 @@
 import type { HaifuDB } from '../db/local';
 import type { EventClosing, EventRow, Item, Location, Movement, Owner, PrintRun, SetComponent, Txn, TxnLine } from '../db/types';
-import { activeTxnIds, eventItemSummary, lineAmount, type ItemAtEvent } from './ledger';
+import { activeTxnIds, eventItemSummary, lineAmount, untimedTxnIds, type ItemAtEvent } from './ledger';
 import { consigneeState, type ConsigneeState } from './consignOut';
 import { locationStock, storageStock as loadStorageStock } from './stock';
 import { activeFractionDays, dayWindows, daysOf, lastDayOf } from './eventDays';
@@ -150,7 +150,7 @@ export const CURVE_MIN_SAMPLES = 30;
  */
 interface EventDigest {
   summary: Map<string, ItemAtEvent>;
-  /** 販売(取り消されていないもの)の [時刻, 部数, 品目] */
+  /** 販売(取り消されていないもの)の [時刻, 部数, 品目]。終了処理で足した分は、売れた時刻が分からないので入れない */
   sales: [number, number, string][];
   /** 品目ごとの販売部数と売上(セットはセットの品目のまま) */
   sold: Map<string, { qty: number; amount: number }>;
@@ -214,8 +214,9 @@ function digestOf(rows: EventRows, items: Item[], setComponents: SetComponent[])
   const { loc, txns, movements, lines } = rows;
   const active = activeTxnIds(txns);
   const summary = loc ? eventItemSummary({ eventLocationId: loc.id, items, setComponents, movements, txns }) : new Map<string, ItemAtEvent>();
+  const untimed = untimedTxnIds(txns);
   const sales = movements
-    .filter((m) => m.reason === 'sale' && m.transaction_id && active.has(m.transaction_id))
+    .filter((m) => m.reason === 'sale' && m.transaction_id && active.has(m.transaction_id) && !untimed.has(m.transaction_id))
     .map((m): [number, number, string] => [Date.parse(m.recorded_at), m.qty, m.item_id]);
   const sold = new Map<string, { qty: number; amount: number }>();
   for (const l of lines) {
@@ -280,7 +281,7 @@ export async function loadAnalysis(db: HaifuDB, circleId: string, opts: Forecast
     .sort((a, b) => a.held_on.localeCompare(b.held_on));
 
   // 販売の記録が1件もないイベント(欠席した・アプリを使わなかった)は、「売れなかった」のではなく記録がないだけなので、材料にしない
-  const perEvent = past.filter((ev) => digests.get(ev.id)!.sales.length > 0).map((ev) => {
+  const perEvent = past.filter((ev) => digests.get(ev.id)!.sold.size > 0).map((ev) => {
     const d = digests.get(ev.id)!;
     // 日ごとの開催時間(2日開催なら2つ)。休憩・離席の時間と、日と日のあいだの夜は数えない(F-411、Issue #19)
     const windows = dayWindows(ev, d.sales.map(([t]) => t), opts.defaultHours);

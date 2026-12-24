@@ -3,9 +3,10 @@ import { freshDb } from '../test/helpers';
 import { editionsOf, itemBreakEven, loadAnalysis } from './analysis';
 import { addPrintRun, prepareEvent, saveEventInfo, saveExpense, saveItem, saveOwner } from './catalog';
 import { recordSale, voidTransaction, type Ctx } from './record';
-import { deviceBreakdown, profitTimeline } from './report';
+import { confirmClosing, saveCount } from './closing';
+import { deviceBreakdown, eventReport, profitTimeline, salesDuration } from './report';
 import { createCircle } from './setup';
-import { loadEventSnapshot } from './snapshot';
+import { deriveEvent, loadEventSnapshot } from './snapshot';
 
 const at = (hhmm: string) => () => new Date(`2026-05-01T${hhmm}:00+09:00`);
 
@@ -84,5 +85,40 @@ describe('版ごとの損益分岐(F-1107)', () => {
     const second = itemBreakEven(data, item, 2);
     expect([second.fixedCost, second.printed, second.soldQty, second.soldAmount, second.remainingAmount, second.breakEvenQty])
       .toEqual([4000, 10, 5, 2500, 1500, 8]);
+  });
+});
+
+describe('終了処理で足した販売(売れた時刻が分からない)', () => {
+  it('売上と部数には入れ、売れ方・販売時間・黒字化・完売の時刻と、需要の曲線には使わない', async () => {
+    const { db, ctx, a, fb, ev, home } = await setup();
+    const c = (t: string): Ctx => ({ ...ctx, now: at(t) });
+    await recordSale(db, c('11:05'), { eventId: ev.id, lines: [{ itemId: a.id, qty: 5 }] });
+    await recordSale(db, c('12:10'), { eventId: ev.id, lines: [{ itemId: a.id, qty: 3 }] });
+    // A は数えたら0部(2部の打ち漏れ)、友人の本は記録が1件もないまま0部
+    await saveCount(db, ctx, ev.id, a.id, { counted: 0, handling: 'add_sale' });
+    await saveCount(db, ctx, ev.id, fb.id, { counted: 0, handling: 'add_sale' });
+    await confirmClosing(db, c('22:30'), ev.id, { returnLocationId: home.id });
+    const s = (await loadEventSnapshot(db, ev.id))!;
+
+    const r = eventReport(s);
+    expect(r.qty).toBe(15);
+    expect(r.untimed).toEqual({ qty: 7, amount: 2 * 800 + 5 * 600 });
+    expect(r.slots.reduce((x, y) => x + y.qty, 0)).toBe(8);
+    expect(r.slots).toHaveLength(3);
+    expect(salesDuration(s)!.minutes).toBe(70);
+
+    // A の完売は、会場での最後の販売の時刻。記録のない品目は、完売したことは分かるが時刻は出さない
+    expect(deriveEvent(s).summary.get(a.id)!.soldOutAt).toBe(at('12:10')().toISOString());
+    expect(deriveEvent(s).summary.get(fb.id)!.soldOutAt).not.toBeNull();
+    expect(r.soldOuts).toEqual([{ name: '新刊A', at: at('12:10')().toISOString() }]);
+
+    const pt = profitTimeline(s);
+    expect(pt.points[pt.points.length - 1].at).toBe(at('12:10')().toISOString());
+    expect(pt.current).toBe(-1000 + 10 * 400 + 300);
+
+    // 早くに売り切れたとして、需要を販売数より大きく見積もる
+    const o = (await loadAnalysis(db, ctx.circleId)).histories.get(a.id)!.observations[0];
+    expect(o.sold).toBe(10);
+    expect(o.demand).toBeGreaterThan(10);
   });
 });

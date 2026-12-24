@@ -139,6 +139,7 @@ export function ReportPage() {
             ? <div className="card"><p className="note">{day === undefined ? 'まだ販売の記録がありません。' : 'この日の販売の記録はありません。'}</p></div>
             : <SlotChart slots={rs.slots} soldOuts={soldOuts} />;
         })()}
+        {r.untimed.qty > 0 && <p className="note">終了処理で足した {r.untimed.qty}部 {yen(r.untimed.amount)} は、売れた時刻が分からないので、このグラフに入れていません。</p>}
         {multi && day === undefined && <p className="note">全日程は、日ごとの売上を同じ時刻ごとに足し合わせています。</p>}
 
         {scope === "all" && owners.length > 1 && (

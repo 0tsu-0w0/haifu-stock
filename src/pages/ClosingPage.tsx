@@ -16,6 +16,9 @@ import {
 } from '../domain/closing';
 import type { Ctx } from '../domain/record';
 import { deviceStatuses } from '../domain/devices';
+import { historyRows } from '../domain/history';
+import { methodOf } from '../domain/payment';
+import { paymentBreakdown } from '../domain/report';
 import { exportLedger, importLedger } from '../sync/file';
 import { hhmm, yen } from '../lib/format';
 import { useEventData } from './useEventData';
@@ -292,7 +295,14 @@ function CashStep({ data, ctx, rows, money }: { data: Data; ctx: Ctx; rows: Coun
   const cashless = data.totals.amount - data.totals.cash;
   const theo = data.float + data.totals.cash + extra;
   const diff = data.counted - theo;
-  const hints = cashDiffHints(diff, data.items, rows);
+  const hints = cashDiffHints(
+    diff,
+    data.eventItems.flatMap((e) => { const i = data.itemById.get(e.item_id); return i ? [{ name: i.name, price: data.priceOf(i) }] : []; }),
+    rows,
+    historyRows(data.txns, data.linesByTxn, data.itemById).filter((r) => r.kind === 'sale' && !r.voided)
+      .map((r) => ({ at: r.txn.recorded_at, label: r.label, amount: r.amount, method: methodOf(r.txn) })),
+  );
+  const cashlessRows = paymentBreakdown(data).filter((p) => p.method !== 'cash');
   return (
     <>
       <p className="lead">現金箱の中身を金種ごとに数えて入れてください。{eventHasConsignment(data) && '受託分の売上も同じ箱に入っている前提です。'}</p>
@@ -327,6 +337,15 @@ function CashStep({ data, ctx, rows, money }: { data: Data; ctx: Ctx; rows: Coun
           </tbody>
         </table>
       </div>
+      {cashlessRows.length > 0 && (
+        <div className="card">
+          <b>キャッシュレスで受け取った分</b>
+          {cashlessRows.map((p) => (
+            <div className="rowx" key={p.method}><span className="k">{p.label} {p.txns}件</span><b className="num">{yen(p.amount)}</b></div>
+          ))}
+          <p className="note">決済アプリや端末の入金の記録と見比べてください。</p>
+        </div>
+      )}
       {data.counted === 0 ? (
         <p className="lead">枚数を入れると差異を表示します。</p>
       ) : (
@@ -339,6 +358,7 @@ function CashStep({ data, ctx, rows, money }: { data: Data; ctx: Ctx; rows: Coun
             <div className="card">
               <b>考えられる原因</b>
               <ul className="cands">{hints.map((h) => <li key={h}>{h}</li>)}</ul>
+              <Link className="link-btn" to={`/events/${data.event.id}/history`}>履歴を見て直す</Link>
             </div>
           )}
         </>
@@ -358,6 +378,13 @@ function SettleStep(props: {
   const ownLeft = rows.filter((r) => data.ownerById.get(r.item.owner_id)?.is_self).reduce((a, r) => a + r.counted, 0);
   const consign = eventHasConsignment(data);
   const uncounted = rows.filter((r) => !r.done);
+  const off = rows.filter((r) => r.diff !== 0);
+  const cashDiff = data.counted - (data.float + data.totals.cash + plannedExtraSales(data, rows));
+  const effect = (r: CountRow) =>
+    r.handling === 'add_sale' ? `販売を${-r.diff}部追加 ${yen(-r.diff * data.priceOf(r.item))}`
+    : r.handling === 'lost' ? `紛失 ${-r.diff}部`
+    : r.handling === 'fix_bring' ? `持ち込み数を${r.diff}部増やす`
+    : `そのまま(${Math.abs(r.diff)}部${r.diff < 0 ? '足りない' : '多い'})`;
 
   return (
     <>
@@ -367,6 +394,17 @@ function SettleStep(props: {
           このまま確定すると、記録どおりの数が残っているものとして扱います。
         </p>
       )}
+      <h3>確定で反映すること</h3>
+      <div className="card">
+        {off.length === 0 && <span className="k">残数はすべて記録どおりです</span>}
+        {off.map((r) => <div className="rowx" key={r.item.id}><span>{r.item.name}</span><span className="k">{effect(r)}</span></div>)}
+        <div className="rowx">
+          <span>現金の差異</span>
+          <b className={`num${data.counted > 0 && cashDiff !== 0 ? ' neg-num' : ''}`}>
+            {data.counted === 0 ? '数えていません' : cashDiff === 0 ? '一致' : `${cashDiff > 0 ? '+' : ''}${yen(cashDiff)}`}
+          </b>
+        </div>
+      </div>
       {consign && <h3>受託分の精算</h3>}
       {consign && money.settlements.length === 0 && <p className="note">受託分の販売はありません。</p>}
       {money.settlements.map((x) => (
@@ -433,7 +471,7 @@ function SettleStep(props: {
           </tbody>
         </table>
       </div>
-      <p className="lead">確定すると、残数確認で選んだ「販売を追加」「紛失」「持ち込み数の修正」を記録に反映し、このイベントの記録をロックします。</p>
+      <p className="lead">確定すると、上の「確定で反映すること」を記録に書き、このイベントの記録をロックします。</p>
     </>
   );
 }
@@ -486,9 +524,8 @@ function DoneView({ data, ctx, onReopened }: { data: Data; ctx: Ctx; onReopened:
           <div className="rowx" key={f.item_id}><span>{f.name}</span><span className="k">{HANDLING_LABEL[f.handling]} {f.qty}部</span></div>
         ))}
       </div>
-      <h3>受託分のお支払い</h3>
-      <div className="card">
-        {money.settlements.length === 0 && <span className="k">なし</span>}
+      {money.settlements.length > 0 && <h3>受託分のお支払い</h3>}
+      {money.settlements.length > 0 && <div className="card">
         {money.settlements.map((x) => (
           <div key={x.ownerId}>
             <div className="rowx">
@@ -516,7 +553,7 @@ function DoneView({ data, ctx, onReopened }: { data: Data; ctx: Ctx; onReopened:
             )}
           </div>
         ))}
-      </div>
+      </div>}
       {trackHome && <p className="lead">自分の分の残りは「{data.storages.find((l) => l.id === c.return_location_id)?.name ?? '戻し先'}」に戻しました。</p>}
       <Link className="btn center" to={`/events/${data.event.id}/report`}>このイベントのレポートを見る</Link>
       <Link className="sub-link" to={`/analysis?tab=event&event=${data.event.id}`}>このイベントの損益分岐のグラフを見る</Link>

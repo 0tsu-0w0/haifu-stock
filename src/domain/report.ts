@@ -1,4 +1,4 @@
-import { activeTxnIds, lineAmount } from './ledger';
+import { activeTxnIds, lineAmount, untimedTxnIds } from './ledger';
 import type { PaymentMethod } from '../db/types';
 import { breakOverlapMs } from './breaks';
 import { DAY_MS, dayIndexOf, daysOf } from './eventDays';
@@ -45,6 +45,8 @@ export interface EventReport {
   rows: ReportItemRow[];
   slots: ReportSlot[];
   soldOuts: { name: string; at: string }[];
+  /** 終了処理で足した販売。売れた時刻が分からないので、slots には入れない */
+  untimed: { amount: number; qty: number };
 }
 
 /**
@@ -57,6 +59,9 @@ export function eventReport(s: EventSnapshot, day?: number): EventReport {
   const sales = s.txns.filter((t) => t.type === 'sale' && active.has(t.id));
   const saleIds = new Set(sales.map((t) => t.id));
   const lines = s.lines.filter((l) => saleIds.has(l.transaction_id));
+  const untimedIds = untimedTxnIds(s.txns);
+  const untimedAt = new Set(s.txns.filter((t) => untimedIds.has(t.id)).map((t) => t.recorded_at));
+  const untimedLines = lines.filter((l) => untimedIds.has(l.transaction_id));
 
   const byItem = new Map<string, { qty: number; amount: number }>();
   for (const l of lines) {
@@ -87,7 +92,7 @@ export function eventReport(s: EventSnapshot, day?: number): EventReport {
         sold: isSet ? soldQty : sm?.sold ?? 0,
         given: isSet ? 0 : sm?.given ?? 0,
         remaining: isSet ? null : (sm?.remaining ?? 0) + (sm?.takenBack ?? 0),
-        soldOutAt: isSet ? null : sm?.soldOutAt ?? null,
+        soldOutAt: isSet || !sm?.soldOutAt || untimedAt.has(sm.soldOutAt) ? null : sm.soldOutAt,
         sellThrough: brought ? (sm?.sold ?? 0) / brought : null,
         amount: byItem.get(item.id)?.amount ?? 0,
       } satisfies ReportItemRow;
@@ -98,6 +103,7 @@ export function eventReport(s: EventSnapshot, day?: number): EventReport {
   const slots: ReportSlot[] = [];
   // 2日目以降の販売は、1日目の同じ時刻にずらして並べる
   const shifted = sales
+    .filter((t) => !untimedIds.has(t.id))
     .map((t) => {
       const at = Date.parse(t.recorded_at);
       const k = dayIndexOf(s.event, at);
@@ -128,6 +134,7 @@ export function eventReport(s: EventSnapshot, day?: number): EventReport {
     amount, qty, txnCount: sales.length,
     perCustomer: sales.length ? Math.round(amount / sales.length) : null,
     discount, rows, slots,
+    untimed: { amount: untimedLines.reduce((a, l) => a + lineAmount(l), 0), qty: untimedLines.reduce((a, l) => a + l.qty, 0) },
     soldOuts: rows.filter((r) => r.soldOutAt).map((r) => ({ name: r.name, at: r.soldOutAt! }))
       .sort((a, b) => a.at.localeCompare(b.at)),
   };
@@ -162,7 +169,12 @@ export function profitTimeline(s: EventSnapshot): ProfitTimeline {
   };
   const fixed = s.expenses.reduce((a, e) => a + (e.actual_amount ?? e.planned_amount ?? 0), 0);
   const active = activeTxnIds(s.txns);
-  const sales = s.txns.filter((t) => t.type === 'sale' && active.has(t.id)).sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
+  const untimed = untimedTxnIds(s.txns);
+  const byTime = s.txns.filter((t) => t.type === 'sale' && active.has(t.id)).sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
+  // 終了処理で足した販売は、売れた時刻が分からないので、当日の最後の販売と同じ時刻に置く
+  const timed = byTime.filter((t) => !untimed.has(t.id));
+  const lastAt = timed[timed.length - 1]?.recorded_at;
+  const sales = lastAt ? [...timed, ...byTime.filter((t) => untimed.has(t.id)).map((t) => ({ ...t, recorded_at: lastAt }))] : byTime;
   const linesByTxn = new Map<string, typeof s.lines>();
   for (const l of s.lines) linesByTxn.set(l.transaction_id, [...(linesByTxn.get(l.transaction_id) ?? []), l]);
 
@@ -336,11 +348,13 @@ export function boughtTogether(s: EventSnapshot, limit = 5): { pairs: PairRow[];
 
 /**
  * 販売時間(開始時刻か最初の販売から、最後の販売まで)と、そのうちの休憩(F-411)。
+ * 終了処理で足した販売は、売れた時刻ではないので使わない。
  * 2日以上のイベントでは日ごとに数えて足す(夜は数えない。Issue #19)。day を渡すとその日だけ
  */
 export function salesDuration(s: EventSnapshot, now = Date.now(), day?: number): { minutes: number; breakMinutes: number } | null {
   const active = activeTxnIds(s.txns);
-  const times = s.txns.filter((t) => t.type === 'sale' && active.has(t.id)).map((t) => Date.parse(t.recorded_at));
+  const untimed = untimedTxnIds(s.txns);
+  const times = s.txns.filter((t) => t.type === 'sale' && active.has(t.id) && !untimed.has(t.id)).map((t) => Date.parse(t.recorded_at));
   if (times.length === 0) return null;
   let minutes = 0;
   let breakMs = 0;

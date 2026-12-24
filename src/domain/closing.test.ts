@@ -106,6 +106,16 @@ describe('終了処理', () => {
     expect(cashDiffHints(1000, [], [])).toContain('お札の数え間違い(1000円単位の差)');
     expect(cashDiffHints(0, items, [])).toEqual([]);
   });
+
+  it('差額と同じ金額の販売があれば、支払い方法の選び間違いを候補に挙げる', () => {
+    const at = '2026-05-01T02:00:00Z';
+    const cash = { at, label: '現金の本', amount: 800, method: 'cash' as const };
+    const qr = { at, label: 'QRの本', amount: 800, method: 'qr' as const };
+    expect(cashDiffHints(-800, [], [], [cash, qr]).join()).toContain('現金の本は、現金でない');
+    expect(cashDiffHints(800, [], [], [cash, qr]).join()).toContain('QRの本は、現金の');
+    // キャッシュレスを使っていないイベントでは、出さない
+    expect(cashDiffHints(-800, [], [], [cash]).join()).not.toContain('支払い方法');
+  });
 });
 
 describe('残数確認の「数えた」の印', () => {

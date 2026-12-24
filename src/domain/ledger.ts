@@ -12,6 +12,12 @@ export function activeTxnIds(txns: Txn[]): Set<string> {
   return new Set(txns.filter((t) => t.type !== 'void' && !voided.has(t.id)).map((t) => t.id));
 }
 
+/**
+ * 終了処理の残数確認で足した取引のID。記録の時刻は数え合わせをした時刻で、売れた時刻ではないので、
+ * 時刻を使う集計(売れ方・完売時刻・販売時間・販売曲線)には使わない
+ */
+export const untimedTxnIds = (txns: Txn[]): Set<string> => new Set(txns.filter((t) => t.source === 'closing').map((t) => t.id));
+
 /** 取り消された取引に結び付く在庫移動を除く */
 export function validMovements(movements: Movement[], active: Set<string>): Movement[] {
   return movements.filter((m) => m.transaction_id === null || active.has(m.transaction_id));
@@ -23,7 +29,7 @@ export interface ItemAtEvent {
   given: number;
   takenBack: number;
   remaining: number;
-  /** 販売・無償出庫で残数が0以下になっていれば、その最後の時刻 */
+  /** 販売・無償出庫で残数が0以下になっていれば、その最後の時刻(終了処理で足した分は、ほかに記録がないときだけ使う) */
   soldOutAt: string | null;
 }
 
@@ -44,6 +50,8 @@ export function eventItemSummary(args: {
   const moves = validMovements(args.movements, activeTxnIds(txns));
   const out = new Map<string, ItemAtEvent>();
   const lastOut = new Map<string, string>();
+  const lastUntimed = new Map<string, string>();
+  const untimed = untimedTxnIds(txns);
 
   for (const m of moves) {
     const s = out.get(m.item_id) ?? empty();
@@ -53,8 +61,9 @@ export function eventItemSummary(args: {
       else if (m.reason === 'giveaway') s.given += m.qty;
       else s.takenBack += m.qty;
       if (m.reason === 'sale' || m.reason === 'giveaway') {
-        const prev = lastOut.get(m.item_id);
-        if (!prev || m.recorded_at > prev) lastOut.set(m.item_id, m.recorded_at);
+        const last = m.transaction_id && untimed.has(m.transaction_id) ? lastUntimed : lastOut;
+        const prev = last.get(m.item_id);
+        if (!prev || m.recorded_at > prev) last.set(m.item_id, m.recorded_at);
       }
     }
     out.set(m.item_id, s);
@@ -62,7 +71,7 @@ export function eventItemSummary(args: {
 
   for (const [id, s] of out) {
     s.remaining = s.brought - s.sold - s.given - s.takenBack;
-    s.soldOutAt = s.brought - s.sold - s.given <= 0 ? lastOut.get(id) ?? null : null;
+    s.soldOutAt = s.brought - s.sold - s.given <= 0 ? lastOut.get(id) ?? lastUntimed.get(id) ?? null : null;
   }
 
   for (const it of items.filter((i) => i.kind === 'set')) {
